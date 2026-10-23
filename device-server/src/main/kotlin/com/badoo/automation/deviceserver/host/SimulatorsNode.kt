@@ -201,7 +201,11 @@ class SimulatorsNode(
 
     private fun releaseLease(lease: SimulatorLease, event: String, reason: String) {
         logLeaseEvent(lease, event)
-        lease.close()
+        try {
+            lease.close()
+        } catch (e: Exception) {
+            logger.error(simulatorMarker(lease.ref, lease.simulator.udid), "Failed to close relays of lease ${lease.ref}", e)
+        }
         publicPortPool.deallocateDAP(lease.publicPorts)
         disposeSimulator(lease.simulator, lease.userCaps.isSimulatorClone, "$reason ${lease.ref}")
     }
@@ -320,13 +324,13 @@ class SimulatorsNode(
     private var leaseReaper: ScheduledFuture<*>? = null
 
     internal fun reconcile() {
-        // A throwing task would silently stop the periodic expiry.
-        try {
-            leases.expired(clock.instant()).forEach { expired ->
+        // Per lease: a throwing task would stop the periodic expiry and skip the other leases.
+        leases.expired(clock.instant()).forEach { expired ->
+            try {
                 leases.expire(expired.ref)?.let { releaseLease(it, "lease_expired", "Lease expired") }
+            } catch (e: Exception) {
+                logger.error(logMarker, "Failed to expire simulator lease ${expired.ref}", e)
             }
-        } catch (e: Exception) {
-            logger.error(logMarker, "Failed to expire simulator leases", e)
         }
     }
 

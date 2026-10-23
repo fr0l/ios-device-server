@@ -78,6 +78,7 @@ class SimulatorsNodeLeaseTest {
         }
     }
     private val nodes = mutableListOf<SimulatorsNode>()
+    private var relayCloseFails = false
 
     @After
     fun tearDown() {
@@ -132,6 +133,22 @@ class SimulatorsNodeLeaseTest {
     }
 
     @Test
+    fun failingExpiryOfOneLeaseStillCleansUpEveryLease() {
+        val node = node()
+        relayCloseFails = true
+        val first = node.createDeviceForTests(caps)
+        val second = node.createDeviceForTests(caps)
+        clock.now = clock.now.plus(Duration.ofMinutes(61))
+
+        node.reconcile()
+
+        assertFailsWith<LeaseExpiredException> { node.getDeviceFor(first.ref) }
+        assertFailsWith<LeaseExpiredException> { node.getDeviceFor(second.ref) }
+        verify(simulatorProvider, timeout(2000)).deleteSimulator("CLONE-1")
+        verify(simulatorProvider, timeout(2000)).deleteSimulator("CLONE-2")
+    }
+
+    @Test
     fun releaseOfExpiredRefIsGone() {
         val node = node()
         val dto = node.createDeviceForTests(caps)
@@ -179,8 +196,12 @@ class SimulatorsNodeLeaseTest {
         simulatorFactory = simulatorFactory,
         defaultLeaseTimeout = Duration.ofMinutes(60),
         clock = clock,
-        relayFactory = { _, _, _ -> mock<TcpRelay>() }
+        relayFactory = { _, _, _ -> relay() }
     ).also { nodes += it }
+
+    private fun relay(): TcpRelay = mock<TcpRelay>().also {
+        if (relayCloseFails) whenever(it.close()).thenThrow(IllegalStateException("close failed"))
+    }
 
     private fun simulatorModel(udid: String) = SimulatorModel(
         dataPath = "/tmp/$udid/data",

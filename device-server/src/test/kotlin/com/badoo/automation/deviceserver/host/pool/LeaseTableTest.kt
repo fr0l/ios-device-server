@@ -6,6 +6,7 @@ import com.badoo.automation.deviceserver.host.management.errors.DeviceNotFoundEx
 import com.badoo.automation.deviceserver.ios.simulator.ISimulator
 import com.badoo.automation.deviceserver.util.TcpRelay
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -66,6 +67,26 @@ class LeaseTableTest {
                 "Create a new device.",
             e.message
         )
+    }
+
+    @Test
+    fun expiringLeaseIsNeverReportedAsUnknown() {
+        val table = LeaseTable(clockAt("2026-10-23T10:00:00Z"))
+        var seenDuringExpire: Throwable? = null
+        val lease = mock<SimulatorLease>()
+        whenever(lease.ref).thenReturn("r1")
+        whenever(lease.expiresAt).thenReturn(created.plus(timeout))
+        // the tombstone message reads the timeout while expire is in progress
+        whenever(lease.timeout).thenAnswer {
+            seenDuringExpire = runCatching { table.get("r1") }.exceptionOrNull()
+            timeout
+        }
+        table.add(lease)
+
+        table.expire("r1")
+
+        assertNull("get during expire threw $seenDuringExpire", seenDuringExpire)
+        assertFailsWith<LeaseExpiredException> { table.get("r1") }
     }
 
     @Test

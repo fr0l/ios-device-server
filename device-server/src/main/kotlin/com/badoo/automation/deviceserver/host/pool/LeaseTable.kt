@@ -31,15 +31,16 @@ class LeaseTable(
     fun remove(ref: DeviceRef): SimulatorLease? = leases.remove(ref)
 
     fun expire(ref: DeviceRef): SimulatorLease? {
-        val lease = leases.remove(ref) ?: return null
+        val lease = leases[ref] ?: return null
         val now = clock.instant()
         tombstones.values.removeIf { Duration.between(it.recordedAt, now) > tombstoneTtl }
+        // tombstone first, so a concurrent get never sees the ref as unknown
         tombstones[ref] = Tombstone(
             "Lease $ref expired after ${lease.timeout.toMinutes()} min at ${lease.expiresAt}; " +
                 "its simulator was deleted. Create a new device.",
             now
         )
-        return lease
+        return if (leases.remove(ref, lease)) lease else null
     }
 
     fun expired(now: Instant): List<SimulatorLease> = leases.values.filter { it.isExpired(now) }

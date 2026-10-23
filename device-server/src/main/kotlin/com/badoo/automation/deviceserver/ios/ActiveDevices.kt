@@ -4,6 +4,7 @@ import com.badoo.automation.deviceserver.data.DeviceDTO
 import com.badoo.automation.deviceserver.data.DeviceRef
 import com.badoo.automation.deviceserver.host.IDeviceNode
 import com.badoo.automation.deviceserver.host.management.errors.DeviceNotFoundException
+import com.badoo.automation.deviceserver.host.pool.LeaseExpiredException
 import org.slf4j.LoggerFactory
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -93,10 +94,12 @@ class ActiveDevices(
         val session = sessionByRef(ref)
         try {
             session.node.deleteReleaseDeviceForTests(session.ref, reason)
-        } finally {
-            // an expired lease answers 410, but its entry must still go
+        } catch (e: LeaseExpiredException) {
+            // the lease is already gone; other failures keep the entry so the user can retry
             unregisterDeleteDevice(session.ref)
+            throw e
         }
+        unregisterDeleteDevice(session.ref)
     }
 
     fun releaseDevices(entries: List<DeviceRef>, reason: String) {

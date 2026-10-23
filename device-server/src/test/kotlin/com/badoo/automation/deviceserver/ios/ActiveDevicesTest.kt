@@ -3,16 +3,40 @@ package com.badoo.automation.deviceserver.ios
 import com.badoo.automation.deviceserver.deviceDTOStub
 import com.badoo.automation.deviceserver.host.IDeviceNode
 import com.badoo.automation.deviceserver.host.management.errors.DeviceNotFoundException
+import com.badoo.automation.deviceserver.host.pool.LeaseExpiredException
 import com.badoo.automation.deviceserver.mockThis
 import org.mockito.kotlin.whenever
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Ignore
 import org.junit.Test
-
-@Ignore
+import kotlin.test.assertFailsWith
 
 class ActiveDevicesTest {
 
+    @Test
+    fun releaseOfExpiredLeaseUnregistersAndRethrows() {
+        val activeDevices = ActiveDevices()
+        val node = mockThis<IDeviceNode>()
+        whenever(node.deleteReleaseDeviceForTests("ref1", "test")).thenThrow(LeaseExpiredException("gone"))
+        activeDevices.registerDevice("ref1", node, null)
+
+        assertFailsWith<LeaseExpiredException> { activeDevices.releaseDevice("ref1", "test") }
+        assertTrue(activeDevices.deviceRefs().isEmpty())
+    }
+
+    @Test
+    fun failedReleaseKeepsEntryForRetry() {
+        val activeDevices = ActiveDevices()
+        val node = mockThis<IDeviceNode>()
+        whenever(node.deleteReleaseDeviceForTests("ref1", "test")).thenThrow(RuntimeException("slot busy"))
+        activeDevices.registerDevice("ref1", node, null)
+
+        assertFailsWith<RuntimeException> { activeDevices.releaseDevice("ref1", "test") }
+        assertEquals(setOf("ref1"), activeDevices.deviceRefs())
+    }
+
+    @Ignore
     @Test
     fun deviceListShouldIgnoreDisconnectedDevices() {
         val activeDevices = ActiveDevices()
