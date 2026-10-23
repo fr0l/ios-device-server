@@ -93,7 +93,8 @@ class PoolModeController(
             spec = stateMachine.spec,
             limit = limit,
             ready = counts?.ready ?: 0,
-            warming = counts?.warming ?: 0,
+            // Retired clones still boot and hold capacity, so they show here until disposed.
+            warming = (counts?.warming ?: 0) + retiredWarming(),
             leased = leased,
             failures = counts?.failures ?: 0,
             degraded = counts?.degraded ?: false,
@@ -123,5 +124,7 @@ class PoolModeController(
     }
 
     // Retired warming clones are still alive, so they hold slots of the new pool too.
-    private fun occupied(leased: Int): Int = leased + retiredPools.sumOf { it.status(0).warming }
+    private fun occupied(leased: Int): Int = leased + retiredWarming()
+
+    private fun retiredWarming(): Int = retiredPools.sumOf { it.status(0).warming }
 }

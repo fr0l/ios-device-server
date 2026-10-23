@@ -270,6 +270,24 @@ class SimulatorsNodePoolTest {
     }
 
     @Test
+    fun disabledPoolStillReportsItsBootingClones() {
+        val node = node(limit = 2)
+        node.enablePool(spec)
+        node.reconcile()
+
+        val disabled = node.disablePool()
+
+        assertEquals(PoolState.OnDemand, disabled.state)
+        assertEquals(2, disabled.warming)
+        assertEquals(2, node.poolStatus().warming)
+
+        states["CLONE-1"] = DeviceState.CREATED
+        states["CLONE-2"] = DeviceState.CREATED
+        node.reconcile()
+        assertEquals(0, node.poolStatus().warming)
+    }
+
+    @Test
     fun pendingExpiresOldOnDemandLeases() {
         val node = node()
         val dto = node.createDeviceForTests(caps)
