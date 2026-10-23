@@ -1,0 +1,48 @@
+package com.badoo.automation.deviceserver.host.pool
+
+import com.badoo.automation.deviceserver.data.DeviceRef
+import com.badoo.automation.deviceserver.host.management.errors.DeviceNotFoundException
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
+
+class LeaseTable(
+    private val clock: Clock = Clock.systemUTC(),
+    private val tombstoneTtl: Duration = Duration.ofHours(24)
+) {
+    private class Tombstone(val message: String, val recordedAt: Instant)
+
+    private val leases = ConcurrentHashMap<DeviceRef, SimulatorLease>()
+    private val tombstones = ConcurrentHashMap<DeviceRef, Tombstone>()
+
+    val size: Int get() = leases.size
+
+    fun add(lease: SimulatorLease) {
+        leases[lease.ref] = lease
+    }
+
+    fun get(ref: DeviceRef): SimulatorLease {
+        leases[ref]?.let { return it }
+        tombstones[ref]?.let { throw LeaseExpiredException(it.message) }
+        throw DeviceNotFoundException("Device $ref not found")
+    }
+
+    fun remove(ref: DeviceRef): SimulatorLease? = leases.remove(ref)
+
+    fun expire(ref: DeviceRef): SimulatorLease? {
+        val lease = leases.remove(ref) ?: return null
+        val now = clock.instant()
+        tombstones.values.removeIf { Duration.between(it.recordedAt, now) > tombstoneTtl }
+        tombstones[ref] = Tombstone(
+            "Lease $ref expired after ${lease.timeout.toMinutes()} min at ${lease.expiresAt}; " +
+                "its simulator was deleted. Create a new device.",
+            now
+        )
+        return lease
+    }
+
+    fun expired(now: Instant): List<SimulatorLease> = leases.values.filter { it.isExpired(now) }
+
+    fun all(): List<SimulatorLease> = leases.values.toList()
+}

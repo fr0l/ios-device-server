@@ -1,6 +1,8 @@
 package com.badoo.automation.deviceserver.util
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.URI
 import java.time.Duration
@@ -38,6 +40,18 @@ class SupportKtTest {
             executeWithTimeout(Duration.ofSeconds(1), "Preparing simulator") {
                 throw RuntimeException("original error")
             }
+        }
+    }
+
+    @Test
+    fun newLeaseRefIsUniqueAndUrlSafe() {
+        val first = newLeaseRef("host.name")
+        val second = newLeaseRef("host.name")
+
+        assertNotEquals(first, second)
+        listOf(first, second).forEach {
+            assertTrue(Regex("^[-\\w]+$").matches(it))
+            assertTrue(it.endsWith("-host-name"))
         }
     }
 }

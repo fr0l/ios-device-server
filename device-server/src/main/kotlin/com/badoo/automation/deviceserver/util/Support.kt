@@ -79,3 +79,5 @@ fun uriWithPath(uri: URI, path: String): URI {
 
 fun deviceRefFromUDID(udid: String, hostName: String): DeviceRef = "$udid-$hostName".replace(Regex("[^-\\w]"), "-")
 fun deviceRef(): DeviceRef = UUID.randomUUID().toString()
+
+fun newLeaseRef(hostName: String): DeviceRef = "${UUID.randomUUID()}-$hostName".replace(Regex("[^-\\w]"), "-")
