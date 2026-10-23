@@ -1,6 +1,7 @@
 package com.badoo.automation.deviceserver.host
 
 import com.badoo.automation.deviceserver.data.DesiredCapabilities
+import com.badoo.automation.deviceserver.host.pool.BaseSimulatorMissingException
 import com.badoo.automation.deviceserver.repository.SimulatorRegistry
 import com.badoo.automation.deviceserver.repository.SimulatorRepository
 import com.badoo.automation.deviceserver.simctl.LaunchdDisabledStore
@@ -104,7 +105,27 @@ class SimulatorProviderTest {
         assertEquals(true, registry.getBaseSimulators().any { it.udid == newBase.udid })
     }
 
-    @Test(expected = RuntimeException::class)
+    @Test(expected = BaseSimulatorMissingException::class)
+    fun cloneWithMissingBaseThrowsBaseSimulatorMissing() {
+        val iPhone17 = DeviceType("iPhone", "/iPhone 17.simdevicetype", base.deviceTypeIdentifier, "iPhone18,3", "26.0", "iPhone 17")
+        val iOs = SimulatorRuntime("23F77", "IOS", "com.apple.platform.iphonesimulator", "com.apple.CoreSimulator.SimRuntime.iOS-26-5", "Ready", "26.5")
+        val registeredBase = simulator("GONE-BASE", "iPhone 17").apply { runtimeIdentifier = iOs.runtimeIdentifier }
+        registry.addBaseSimulator(registeredBase)
+        whenever(repository.listDeviceTypes()).doReturn(setOf(iPhone17))
+        whenever(repository.listRuntimes()).doReturn(setOf(iOs))
+        whenever(repository.findSimulatorByUdid(registeredBase.udid)).doReturn(null)
+
+        provider.createSimulatorClone(DesiredCapabilities(null, "iPhone 17", "iOS 26.5"), emptySet())
+    }
+
+    @Test(expected = BaseSimulatorMissingException::class)
+    fun cloneWithUnknownDeviceTypeThrowsBaseSimulatorMissing() {
+        whenever(repository.listDeviceTypes()).doReturn(emptySet())
+
+        provider.createSimulatorClone(DesiredCapabilities(null, "iPhone 11", "iOS 26.5"), emptySet())
+    }
+
+    @Test(expected = BaseSimulatorMissingException::class)
     fun ciHostsDoNotCreateMissingBaseSimulators() {
         val iPhone11 = DeviceType("iPhone", "/iPhone 11.simdevicetype", "com.apple.CoreSimulator.SimDeviceType.iPhone-11", "iPhone12,1", "13.0", "iPhone 11")
         val iOs = SimulatorRuntime("23F77", "IOS", "com.apple.platform.iphonesimulator", "com.apple.CoreSimulator.SimRuntime.iOS-26-5", "Ready", "26.5")

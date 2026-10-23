@@ -1,0 +1,152 @@
+package com.badoo.automation.deviceserver.host.pool
+
+import com.badoo.automation.deviceserver.LogMarkers.Companion.UDID
+import com.badoo.automation.deviceserver.data.DeviceState
+import net.logstash.logback.marker.MapEntriesAppendingMarker
+import org.slf4j.LoggerFactory
+import java.lang.management.ManagementFactory
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+
+/** Raises and disposes pool clones; both calls return without waiting for boot or delete. */
+interface CloneLifecycle {
+    fun spawn(spec: PoolSpec): SpawnedSimulator
+    fun dispose(clone: SpawnedSimulator, reason: String)
+}
+
+data class PoolStatusCounts(
+    val ready: Int,
+    val warming: Int,
+    val failures: Int,
+    val degraded: Boolean,
+    val lastError: String?
+)
+
+/** Keeps ready and warming clones of one spec up to the limit; not thread-safe, the caller holds the node lock. */
+class SimulatorPool(
+    private val spec: PoolSpec,
+    private val limit: Int,
+    private val lifecycle: CloneLifecycle,
+    private val clock: Clock,
+    private val isHostOverloaded: () -> Boolean = ::loadAverageAboveCpuCount
+) {
+    private val logger = LoggerFactory.getLogger(javaClass.simpleName)
+
+    private val ready = ArrayDeque<SpawnedSimulator>()
+    private val warming = mutableListOf<SpawnedSimulator>()
+    private var draining = false
+    private var consecutiveFailures = 0
+    private var lastError: String? = null
+    private var nextSpawnAllowedAt: Instant = Instant.MIN
+
+    var fatalError: String? = null
+        private set
+
+    fun refill(leased: Int) {
+        if (draining || fatalError != null || clock.instant() < nextSpawnAllowedAt) return
+
+        repeat(maxOf(0, limit - (ready.size + warming.size + leased))) {
+            try {
+                warming.add(lifecycle.spawn(spec))
+            } catch (e: BaseSimulatorMissingException) {
+                logger.error("Pool for ${spec.model} / ${spec.os} cannot raise clones: ${e.message}", e)
+                fatalError = e.message
+                return
+            } catch (e: Exception) {
+                logger.warn("Pool failed to spawn a ${spec.model} / ${spec.os} clone", e)
+                recordFailure(e.message)
+                return
+            }
+        }
+    }
+
+    fun tick(leased: Int) {
+        val iterator = warming.iterator()
+        while (iterator.hasNext()) {
+            val clone = iterator.next()
+            when (clone.simulator.deviceState) {
+                DeviceState.NONE, DeviceState.CREATING -> Unit
+                DeviceState.CREATED -> {
+                    iterator.remove()
+                    if (draining) {
+                        lifecycle.dispose(clone, "pool drained")
+                    } else {
+                        ready.addLast(clone)
+                        consecutiveFailures = 0
+                    }
+                }
+                else -> {
+                    iterator.remove()
+                    if (draining) {
+                        lifecycle.dispose(clone, "pool drained")
+                    } else {
+                        onBootFailed(clone)
+                    }
+                }
+            }
+        }
+        refill(leased)
+    }
+
+    fun take(): SpawnedSimulator? {
+        while (ready.isNotEmpty()) {
+            val clone = ready.removeFirst()
+            if (isHealthy(clone)) return clone
+            lifecycle.dispose(clone, "unhealthy at handout")
+        }
+        return null
+    }
+
+    fun drain() {
+        draining = true
+        while (ready.isNotEmpty()) {
+            lifecycle.dispose(ready.removeFirst(), "pool drained")
+        }
+    }
+
+    fun status(leased: Int): PoolStatusCounts = PoolStatusCounts(
+        ready = ready.size,
+        warming = warming.size,
+        failures = consecutiveFailures,
+        degraded = ready.isEmpty() && consecutiveFailures > 0,
+        lastError = fatalError ?: lastError
+    )
+
+    private fun onBootFailed(clone: SpawnedSimulator) {
+        val simulator = clone.simulator
+        val error = simulator.lastException
+        logger.warn(
+            MapEntriesAppendingMarker(mapOf(UDID to simulator.udid)),
+            "Pool clone ${simulator.udid} failed to boot (state ${simulator.deviceState})",
+            error
+        )
+        lifecycle.dispose(clone, "failed to boot")
+        recordFailure(error?.message)
+    }
+
+    private fun recordFailure(message: String?) {
+        consecutiveFailures++
+        lastError = message
+        val pause = if (isHostOverloaded()) overloadedRetryPause else retryPause
+        nextSpawnAllowedAt = clock.instant().plus(pause)
+    }
+
+    private fun isHealthy(clone: SpawnedSimulator): Boolean = try {
+        clone.simulator.status().ready
+    } catch (e: Exception) {
+        logger.warn("Pool clone ${clone.simulator.udid} status check failed", e)
+        false
+    }
+
+    private companion object {
+        val retryPause: Duration = Duration.ofSeconds(2)
+        val overloadedRetryPause: Duration = Duration.ofSeconds(5)
+    }
+}
+
+private fun loadAverageAboveCpuCount(): Boolean {
+    val os = ManagementFactory.getOperatingSystemMXBean()
+    val load = os.systemLoadAverage
+    return load >= 0 && load > os.availableProcessors
+}

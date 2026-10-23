@@ -3,6 +3,7 @@ package com.badoo.automation.deviceserver.host
 import com.badoo.automation.deviceserver.data.DesiredCapabilities
 import com.badoo.automation.deviceserver.data.SimulatorsDto
 import com.badoo.automation.deviceserver.data.UDID
+import com.badoo.automation.deviceserver.host.pool.BaseSimulatorMissingException
 import com.badoo.automation.deviceserver.repository.SimulatorRegistry
 import com.badoo.automation.deviceserver.repository.SimulatorRepository
 import com.badoo.automation.deviceserver.simctl.SimulatorTempFiles
@@ -57,15 +58,17 @@ class SimulatorProvider(
             return provideSimulatorByUdid(usedUdids = usedUdids, udid = desiredCaps.udid, simulators = simulatorRepository.listDevices().values.flatten())
         }
 
-        val deviceType: DeviceType = desiredCaps.toDeviceType(simulatorRepository)
-        val runtime: SimulatorRuntime = desiredCaps.toRuntime(simulatorRepository)
-        val baseSimulator: Simulator = registeredBaseSimulator(deviceType, runtime)
-            ?: if (createMissingBaseSimulators) {
+        val (deviceType, runtime) = try {
+            desiredCaps.toDeviceType(simulatorRepository) to desiredCaps.toRuntime(simulatorRepository)
+        } catch (e: RuntimeException) {
+            throw BaseSimulatorMissingException(e.message ?: e.toString())
+        }
+        val baseSimulator: Simulator = registeredBaseSimulator(deviceType, runtime) ?: when {
+            createMissingBaseSimulators ->
                 // A laptop that never had this model and OS (or a new Xcode) gets its base simulator now
                 createBaseSimulator(desiredCaps).also { logger.info("Created base simulator ${it.udid} for $deviceType and $runtime") }
-            } else {
-                throw RuntimeException("Base simulator not found for device type: $deviceType and runtime: $runtime")
-            }
+            else -> throw BaseSimulatorMissingException("Base simulator not found for device type: $deviceType and runtime: $runtime")
+        }
 
         val clone = simulatorRepository.cloneSimulator(baseSimulator) ?: throw RuntimeException("Unable to clone base simulator: $baseSimulator")
         simulatorRegistry.addClonedSimulator(clone)
