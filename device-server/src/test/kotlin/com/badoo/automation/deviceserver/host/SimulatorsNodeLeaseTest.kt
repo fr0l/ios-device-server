@@ -40,6 +40,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.atomic.AtomicInteger
@@ -321,6 +322,7 @@ class SimulatorsNodeLeaseTest {
             simulatorModel("CLONE-${udidCounter.incrementAndGet()}")
         }
 
+        val failures = ConcurrentLinkedQueue<Throwable>()
         repeat(50) { iteration ->
             val dto = node.createDeviceForTests(caps)
             val barrier = CyclicBarrier(2)
@@ -338,8 +340,12 @@ class SimulatorsNodeLeaseTest {
                 Thread.sleep(iteration % 8L)
                 node.deleteReleaseDeviceForTests(dto.ref, "race")
             }
-            listOf(reset, release).onEach { it.start() }.forEach { it.join() }
+            listOf(reset, release)
+                .onEach { it.setUncaughtExceptionHandler { _, e -> failures += e } }
+                .onEach { it.start() }
+                .forEach { it.join() }
         }
+        assertTrue(failures.joinToString { it.toString() }, failures.isEmpty())
 
         val spawned = udidCounter.get()
         (1..spawned).forEach { verify(simulatorProvider, timeout(2000)).deleteSimulator("CLONE-$it") }

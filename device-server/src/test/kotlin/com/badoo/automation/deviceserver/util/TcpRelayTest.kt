@@ -4,9 +4,12 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.fail
 
 class TcpRelayTest {
     private val closeables = mutableListOf<AutoCloseable>()
@@ -17,6 +20,15 @@ class TcpRelayTest {
     private fun <T : AutoCloseable> T.cleanedUp(): T = also { closeables += it }
 
     private fun freePort(): Int = ServerSocket(0).use { it.localPort }
+
+    // -1 for a closed or reset connection; a timeout means it was left open.
+    private fun readAfterDrop(client: Socket): Int = try {
+        client.getInputStream().read()
+    } catch (e: SocketTimeoutException) {
+        fail("Connection was not closed: ${e.message}")
+    } catch (e: IOException) {
+        -1
+    }
 
     private fun echoServer(accepted: AtomicInteger = AtomicInteger()): ServerSocket {
         val server = ServerSocket(0).cleanedUp()
@@ -84,8 +96,7 @@ class TcpRelayTest {
 
             relay.close()
 
-            val end = runCatching { client.getInputStream().read() }.getOrDefault(-1)
-            assertTrue(end == -1)
+            assertEquals(-1, readAfterDrop(client))
         }
     }
 
@@ -136,8 +147,7 @@ class TcpRelayTest {
 
             relay.retarget(b.localPort)
 
-            val end = runCatching { client.getInputStream().read() }.getOrDefault(-1)
-            assertEquals(-1, end)
+            assertEquals(-1, readAfterDrop(client))
         }
     }
 }
