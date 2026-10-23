@@ -25,11 +25,12 @@ class SimulatorLease(
     val timeout: Duration,
     relayFactory: (listen: Int, target: Int) -> TcpRelay = { l, t -> TcpRelay(l, publicHost, t) }
 ) {
-    @Volatile var simulator: ISimulator = initial
-        private set
+    // One field so readers never see a simulator paired with another simulator's ports.
+    @Volatile private var backing = SpawnedSimulator(initial, initialPrivatePorts)
 
-    @Volatile var privatePorts: DeviceAllocatedPorts = initialPrivatePorts
-        private set
+    val simulator: ISimulator get() = backing.simulator
+
+    val privatePorts: DeviceAllocatedPorts get() = backing.privatePorts
 
     private val relays: List<TcpRelay> = publicPorts.toList().zip(initialPrivatePorts.toList())
         .map { (listen, target) -> relayFactory(listen, target) }
@@ -38,10 +39,9 @@ class SimulatorLease(
 
     @Synchronized
     fun swap(next: ISimulator, nextPrivatePorts: DeviceAllocatedPorts): ISimulator {
-        val previous = simulator
+        val previous = backing.simulator
         relays.zip(nextPrivatePorts.toList()).forEach { (relay, port) -> relay.retarget(port) }
-        simulator = next
-        privatePorts = nextPrivatePorts
+        backing = SpawnedSimulator(next, nextPrivatePorts)
         return previous
     }
 
@@ -51,17 +51,20 @@ class SimulatorLease(
 
     internal val expiresAt: Instant get() = createdAt.plus(timeout)
 
-    fun toDto(): DeviceDTO = DeviceDTO(simulator).copy(
-        ref = ref,
-        wda_endpoint = URI("http://$publicHost:${publicPorts.wdaPort}/"),
-        calabash_endpoint = URI("http://$publicHost:${publicPorts.calabashPort}/"),
-        calabash_port = privatePorts.calabashPort,
-        mjpeg_server_port = publicPorts.mjpegServerPort
-    )
+    fun toDto(): DeviceDTO {
+        val current = backing
+        return DeviceDTO(current.simulator).copy(
+            ref = ref,
+            wda_endpoint = URI("http://$publicHost:${publicPorts.wdaPort}/"),
+            calabash_endpoint = URI("http://$publicHost:${publicPorts.calabashPort}/"),
+            calabash_port = current.privatePorts.calabashPort,
+            mjpeg_server_port = publicPorts.mjpegServerPort
+        )
+    }
 
     fun endpointFor(port: Int): URL {
         val publicList = publicPorts.toList()
-        val publicPort = privatePorts.toList().zip(publicList).toMap()[port] ?: port
+        val publicPort = backing.privatePorts.toList().zip(publicList).toMap()[port] ?: port
         require(publicList.contains(publicPort)) { "Port $port is not in user ports range $publicList" }
 
         return URI("http://$publicHost:$publicPort/").toURL()

@@ -1974,12 +1974,6 @@
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.data.SimulatorPorts",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
       "type": "com.badoo.automation.deviceserver.host.management.PublicPortPool",
       "allPublicConstructors": true,
       "allPublicMethods": true,

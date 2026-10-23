@@ -8,24 +8,31 @@ import com.badoo.automation.deviceserver.data.DeviceType
 import com.badoo.automation.deviceserver.host.management.ApplicationBundle
 import com.badoo.automation.deviceserver.host.management.PortAllocator
 import com.badoo.automation.deviceserver.host.management.PublicPortPool
+import com.badoo.automation.deviceserver.host.management.errors.DeviceNotFoundException
 import com.badoo.automation.deviceserver.host.management.errors.OverCapacityException
+import com.badoo.automation.deviceserver.host.pool.LeaseExpiredException
+import com.badoo.automation.deviceserver.host.pool.LeaseTable
+import com.badoo.automation.deviceserver.host.pool.SimulatorLease
+import com.badoo.automation.deviceserver.host.pool.SpawnedSimulator
 import com.badoo.automation.deviceserver.ios.simulator.ISimulator
 import com.badoo.automation.deviceserver.ios.simulator.periodicTasksPool
 import com.badoo.automation.deviceserver.repository.SimulatorRegistry
 import com.badoo.automation.deviceserver.repository.SimulatorRepository
 import com.badoo.automation.deviceserver.simctl.models.Simulator
 import com.badoo.automation.deviceserver.util.AppInstaller
+import com.badoo.automation.deviceserver.util.TcpRelay
 import com.badoo.automation.deviceserver.util.WdaSimulatorBundles
 import com.badoo.automation.deviceserver.util.deviceRefFromUDID
+import com.badoo.automation.deviceserver.util.newLeaseRef
 import com.badoo.automation.deviceserver.util.pollFor
 import net.logstash.logback.marker.MapEntriesAppendingMarker
 import org.slf4j.LoggerFactory
 import java.io.File
-import java.net.URI
 import java.net.URL
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
+import java.time.Clock
 import java.time.Duration
 import java.util.*
 import java.util.concurrent.*
@@ -52,13 +59,19 @@ class SimulatorsNode(
     private val publicPortPool: PublicPortPool,
     private val simulatorFactory: ISimulatorFactory = object : ISimulatorFactory {},
     private val disabledServices: List<String> = emptyList(),
-    private val defaultLeaseTimeout: Duration = Duration.ofHours(1)
+    private val defaultLeaseTimeout: Duration = Duration.ofHours(1),
+    private val clock: Clock = Clock.systemUTC(),
+    private val relayFactory: (listen: Int, targetHost: String, target: Int) -> TcpRelay = ::TcpRelay
 ) : IDeviceNode {
     private val simulatorsBootExecutorService: ExecutorService = Executors.newFixedThreadPool(simulatorLimit)
+    private val simulatorsDisposeExecutorService: ExecutorService = Executors.newVirtualThreadPerTaskExecutor()
     private val prepareTasks = ConcurrentHashMap<String, Future<*>>()
 
-    private val createdSimulators = ConcurrentHashMap<DeviceRef, ISimulator>()
-    private val allocatedPorts = ConcurrentHashMap<DeviceRef, SimulatorPorts>()
+    // Keyed by internal simulator id; holds every live simulator, including ones being disposed.
+    private val createdSimulators = ConcurrentHashMap<String, ISimulator>()
+    private val privatePortsById = ConcurrentHashMap<String, DeviceAllocatedPorts>()
+    private val disposing: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val leases = LeaseTable(clock)
 
     private val logger = LoggerFactory.getLogger(javaClass.simpleName)
     private val logMarker = MapEntriesAppendingMarker(
@@ -76,7 +89,7 @@ class SimulatorsNode(
 
     private fun createSimulatorForTests(desiredCaps: DesiredCapabilities, isSimulatorClone: Boolean): DeviceDTO {
         createSimulatorForTestsLock.withLock {
-            if (createdSimulators.size >= simulatorLimit) {
+            if (liveSimulatorsCount() >= simulatorLimit) {
                 val message = "$this was asked for a newSimulator, but is already at capacity $simulatorLimit"
                 logger.error(logMarker, message)
                 throw OverCapacityException(message)
@@ -84,104 +97,153 @@ class SimulatorsNode(
 
             logger.info(logMarker, "Will create simulator for desired capabilities: $desiredCaps . ${Thread.currentThread().threadId()}")
 
-            val usedUdids = createdSimulators.map { it.value.udid }.toSet()
-
-            val simulatorModel: Simulator = if (isSimulatorClone) {
-                simulatorProvider.createSimulatorClone(desiredCaps, usedUdids)
-            } else {
-                simulatorProvider.createBaseSimulator(desiredCaps)
+            val spawned = spawnSimulator(desiredCaps, isSimulatorClone)
+            val publicPorts = try {
+                publicPortPool.allocateDAP()
+            } catch (e: Exception) {
+                disposeSimulator(spawned.simulator, isSimulatorClone, "No public ports")
+                throw e
             }
 
-            val ref = deviceRefFromUDID(simulatorModel.udid, remote.publicHostName)
-            val simLogMarker = MapEntriesAppendingMarker(
-                mapOf(
-                    HOSTNAME to remote.hostName,
-                    UDID to simulatorModel.udid,
-                    DEVICE_REF to ref
-                )
+            val host = remote.publicHostName
+            val lease = SimulatorLease(
+                newLeaseRef(host), desiredCaps, publicPorts, host, spawned.simulator, spawned.privatePorts,
+                clock.instant(), defaultLeaseTimeout, relayFactory = { listen, target -> relayFactory(listen, host, target) }
             )
-
-            logger.debug(simLogMarker, "Will create simulator $ref")
-
-            val ports = allocatePorts()
-            allocatedPorts[ref] = ports
-
-            val simulator = simulatorFactory.newSimulator(
-                ref = ref,
-                remote = remote,
-                simulatorModel = simulatorModel,
-                privatePorts = ports.private,
-                wdaSimulatorBundles = wdaSimulatorBundles,
-                useWda = desiredCaps.useWda,
-                disabledServices = disabledServices
-            )
-
-            createdSimulators[ref] = simulator
-            prepareTasks[ref] = simulatorsBootExecutorService.submit {
-                simulator.bootAndPrepareSimulator(concurrentBootsSemaphore, isSimulatorClone)
+            try {
+                lease.start()
+            } catch (e: Exception) {
+                lease.close()
+                publicPortPool.deallocateDAP(publicPorts)
+                disposeSimulator(spawned.simulator, isSimulatorClone, "Failed to start relays for ${lease.ref}")
+                throw e
             }
 
-            logger.debug(simLogMarker, "Created simulator $ref")
-
-            return DeviceDTO(simulator)
+            leases.add(lease)
+            logLeaseEvent(lease, "lease_created")
+            logLeaseEvent(lease, "lease_attached")
+            return lease.toDto()
         }
     }
 
+    private fun spawnSimulator(desiredCaps: DesiredCapabilities, isSimulatorClone: Boolean): SpawnedSimulator {
+        val usedUdids = createdSimulators.map { it.value.udid }.toSet()
+
+        val simulatorModel: Simulator = if (isSimulatorClone) {
+            simulatorProvider.createSimulatorClone(desiredCaps, usedUdids)
+        } else {
+            simulatorProvider.createBaseSimulator(desiredCaps)
+        }
+
+        val id = deviceRefFromUDID(simulatorModel.udid, remote.publicHostName)
+        val simLogMarker = MapEntriesAppendingMarker(
+            mapOf(
+                HOSTNAME to remote.hostName,
+                UDID to simulatorModel.udid,
+                DEVICE_REF to id
+            )
+        )
+
+        logger.debug(simLogMarker, "Will create simulator $id")
+
+        val privatePorts = portAllocator.allocateDAP()
+        privatePortsById[id] = privatePorts
+
+        val simulator = simulatorFactory.newSimulator(
+            ref = id,
+            remote = remote,
+            simulatorModel = simulatorModel,
+            privatePorts = privatePorts,
+            wdaSimulatorBundles = wdaSimulatorBundles,
+            useWda = desiredCaps.useWda,
+            disabledServices = disabledServices
+        )
+
+        createdSimulators[id] = simulator
+        prepareTasks[id] = simulatorsBootExecutorService.submit {
+            simulator.bootAndPrepareSimulator(concurrentBootsSemaphore, isSimulatorClone)
+        }
+
+        logger.debug(simLogMarker, "Created simulator $id")
+
+        return SpawnedSimulator(simulator, privatePorts)
+    }
+
     // TODO: Remove simulator completely
-    // Maybe ignore that it is not in the list of createdSimulators
     // This should be exposed and used not by tests but by infra code
     override fun deleteSimulatorWithForce(deviceRef: DeviceRef, reason: String) {
-        val simulator = createdSimulators[deviceRef]
+        val lease = leases.remove(deviceRef)
             ?: return
 
-        val udid = simulator.udid
-        simulator.release("deleteReleaseDeviceForTests $reason $deviceRef")
-
-        cancelPrepareSimulatorTask(deviceRef, "deleteReleaseDeviceForTests")
-
-        try {
-            simulatorProvider.deleteSimulator(udid)
-        } finally {
-            createdSimulators.remove(deviceRef)
-            allocatedPorts.remove(deviceRef)?.let { deallocatePorts(it) }
+        releaseLease(lease, "lease_released", "deleteSimulatorWithForce $reason")
+        if (!lease.userCaps.isSimulatorClone) {
+            // Force also deletes base simulators; their disposal is synchronous, so it is shut down by now.
+            simulatorProvider.deleteSimulator(lease.simulator.udid)
         }
     }
 
     override fun deleteReleaseDeviceForTests(deviceRef: DeviceRef, reason: String): Boolean {
-        val simulator = createdSimulators[deviceRef]
-            ?: return false
-
-        simulator.release("deleteReleaseDeviceForTests $reason $deviceRef")
-
-        cancelPrepareSimulatorTask(deviceRef, "deleteReleaseDeviceForTests")
-
-        try {
-            // only delete the simulator if it is not a base simulator
-            simulatorProvider.listSimulators().clonedSimulators.find { it.udid == simulator.udid }?.let {
-                simulatorProvider.deleteSimulator(simulator.udid)
+        val lease = leases.remove(deviceRef)
+        if (lease == null) {
+            try {
+                leases.get(deviceRef)
+            } catch (e: LeaseExpiredException) {
+                throw e
+            } catch (e: DeviceNotFoundException) {
+                // unknown refs are not an error for release
             }
-        } finally {
-            // A clone that failed to delete is left to the orphan clones cleanup, not kept holding a slot.
-            createdSimulators.remove(deviceRef)
-            allocatedPorts.remove(deviceRef)?.let { deallocatePorts(it) }
+            return false
         }
 
+        releaseLease(lease, "lease_released", "deleteReleaseDeviceForTests $reason")
         return true
     }
 
-    private fun allocatePorts(): SimulatorPorts {
-        val public = publicPortPool.allocateDAP()
-        return try {
-            SimulatorPorts(public, portAllocator.allocateDAP())
-        } catch (e: Exception) {
-            publicPortPool.deallocateDAP(public)
-            throw e
-        }
+    private fun releaseLease(lease: SimulatorLease, event: String, reason: String) {
+        logLeaseEvent(lease, event)
+        lease.close()
+        publicPortPool.deallocateDAP(lease.publicPorts)
+        disposeSimulator(lease.simulator, lease.userCaps.isSimulatorClone, "$reason ${lease.ref}")
     }
 
-    private fun deallocatePorts(ports: SimulatorPorts) {
-        publicPortPool.deallocateDAP(ports.public)
-        portAllocator.deallocateDAP(ports.private)
+    /**
+     * Clones are shut down and deleted in the background so their slot frees at once. Base simulators are
+     * reused by the next create, so they are released synchronously to keep two users off one simulator.
+     */
+    private fun disposeSimulator(simulator: ISimulator, isSimulatorClone: Boolean, reason: String) {
+        val id = simulator.ref
+        disposing.add(id)
+
+        val dispose = {
+            try {
+                simulator.release(reason)
+                cancelPrepareSimulatorTask(id, reason)
+                if (isSimulatorClone) {
+                    simulatorProvider.deleteSimulator(simulator.udid)
+                }
+            } catch (e: Exception) {
+                // A clone that failed to delete is left to the orphan clones cleanup, not kept holding a slot.
+                logger.error(simulatorMarker(id, simulator.udid), "Failed to dispose simulator $id: $reason", e)
+            } finally {
+                createSimulatorForTestsLock.withLock {
+                    createdSimulators.remove(id)
+                    disposing.remove(id)
+                }
+                privatePortsById.remove(id)?.let { portAllocator.deallocateDAP(it) }
+            }
+        }
+
+        if (isSimulatorClone) simulatorsDisposeExecutorService.submit(dispose) else dispose()
+    }
+
+    private fun liveSimulatorsCount(): Int = createdSimulators.size - disposing.size
+
+    private fun simulatorMarker(ref: String, udid: String, extra: Map<String, String> = emptyMap()) =
+        MapEntriesAppendingMarker(mapOf(HOSTNAME to remote.hostName, DEVICE_REF to ref, UDID to udid) + extra)
+
+    private fun logLeaseEvent(lease: SimulatorLease, event: String) {
+        val udid = lease.simulator.udid
+        logger.info(simulatorMarker(lease.ref, udid, mapOf("lease_event" to event)), "Lease ${lease.ref} $event, simulator $udid")
     }
 
     private fun cancelPrepareSimulatorTask(deviceRef: DeviceRef, reason: String) {
@@ -221,7 +283,7 @@ class SimulatorsNode(
 
     // region: Node info operations: List Simulators, NodeInfo, getDeviceFor(ref)
     override fun list(): List<DeviceDTO> {
-        return createdSimulators.map { DeviceDTO(it.value) }
+        return leases.all().map { it.toDto() }
     }
 
     override fun listAllSimulators(): SimulatorsDto {
@@ -232,10 +294,7 @@ class SimulatorsNode(
         return NodeInfo.getNodeInfo(remote)
     }
 
-    override fun getDeviceFor(ref: DeviceRef): ISimulator {
-        return createdSimulators[ref]
-            ?: throw com.badoo.automation.deviceserver.host.management.errors.DeviceNotFoundException("Simulator not found: $ref")
-    }
+    override fun getDeviceFor(ref: DeviceRef): ISimulator = leases.get(ref).simulator
     // endregion
 
     // region: Node operations: Prepare & Reboot & Dispose
@@ -254,9 +313,22 @@ class SimulatorsNode(
             ORPHAN_CLONES_CLEANUP_INTERVAL.toMinutes(),
             TimeUnit.MINUTES
         )
+        leaseReaper = periodicTasksPool.scheduleWithFixedDelay(::reconcile, 1, 1, TimeUnit.SECONDS)
     }
 
     private var orphanClonesCleaner: ScheduledFuture<*>? = null
+    private var leaseReaper: ScheduledFuture<*>? = null
+
+    internal fun reconcile() {
+        // A throwing task would silently stop the periodic expiry.
+        try {
+            leases.expired(clock.instant()).forEach { expired ->
+                leases.expire(expired.ref)?.let { releaseLease(it, "lease_expired", "Lease expired") }
+            }
+        } catch (e: Exception) {
+            logger.error(logMarker, "Failed to expire simulator leases", e)
+        }
+    }
 
     private fun deleteOrphanClones() {
         // A throwing task would silently stop the periodic cleanup.
@@ -278,11 +350,19 @@ class SimulatorsNode(
 
     override fun dispose() {
         orphanClonesCleaner?.cancel(false)
+        leaseReaper?.cancel(false)
         logger.info(logMarker, "Finalising simulator pool for ${remote.hostName}")
-        val simulatorsToDelete = createdSimulators.keys
 
-        simulatorsToDelete.parallelStream().forEach {
-            deleteReleaseDeviceForTests(it, "Finalising pool for ${remote.hostName}")
+        leases.all().parallelStream().forEach { lease ->
+            leases.remove(lease.ref)?.let { releaseLease(it, "lease_released", "Finalising pool for ${remote.hostName}") }
+        }
+        simulatorsDisposeExecutorService.shutdown()
+        try {
+            if (!simulatorsDisposeExecutorService.awaitTermination(5, TimeUnit.MINUTES)) {
+                logger.error(logMarker, "Timed out waiting for simulators to be disposed")
+            }
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
         }
 
         logger.info(logMarker, "Finalised simulator pool for ${remote.hostName}")
@@ -296,7 +376,7 @@ class SimulatorsNode(
     }
 
     override fun capacityRemaining(desiredCaps: DesiredCapabilities): Float {
-        return (simulatorLimit - createdSimulators.size) * 1F / simulatorLimit
+        return (simulatorLimit - liveSimulatorsCount()) * 1F / simulatorLimit
     }
 
     override fun totalCapacity(desiredCaps: DesiredCapabilities): Int {
@@ -388,11 +468,11 @@ class SimulatorsNode(
     }
 
     override fun endpointFor(deviceRef: DeviceRef, port: Int): URL {
-        return getDeviceFor(deviceRef).endpointFor(port)
+        return leases.get(deviceRef).endpointFor(port)
     }
 
     override fun getDeviceDTO(deviceRef: DeviceRef): DeviceDTO {
-        return DeviceDTO(getDeviceFor(deviceRef))
+        return leases.get(deviceRef).toDto()
     }
 
     override fun listApps(deviceRef: DeviceRef): List<AppInfo> = getDeviceFor(deviceRef).listApps()

@@ -91,8 +91,12 @@ class ActiveDevices(
     fun releaseDevice(ref: DeviceRef, reason: String) {
         logger.debug("Releasing a device due to reason: $reason")
         val session = sessionByRef(ref)
-        session.node.deleteReleaseDeviceForTests(session.ref, reason)
-        unregisterDeleteDevice(session.ref)
+        try {
+            session.node.deleteReleaseDeviceForTests(session.ref, reason)
+        } finally {
+            // an expired lease answers 410, but its entry must still go
+            unregisterDeleteDevice(session.ref)
+        }
     }
 
     fun releaseDevices(entries: List<DeviceRef>, reason: String) {

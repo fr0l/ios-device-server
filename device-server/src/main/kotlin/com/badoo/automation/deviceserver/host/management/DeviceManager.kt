@@ -12,6 +12,7 @@ import com.badoo.automation.deviceserver.host.Remote
 import com.badoo.automation.deviceserver.host.SimulatorsNode
 import com.badoo.automation.deviceserver.host.management.errors.DeviceNotFoundException
 import com.badoo.automation.deviceserver.host.management.errors.NoAliveNodesException
+import com.badoo.automation.deviceserver.host.pool.LeaseExpiredException
 import com.badoo.automation.deviceserver.ios.ActiveDevices
 import com.badoo.automation.deviceserver.util.deleteRecursivelyIfExist
 import com.badoo.automation.deviceserver.util.ensureDirectoryExists
@@ -204,6 +205,8 @@ class DeviceManager(
     fun deleteReleaseDevice(ref: DeviceRef, reason: String) {
         try {
             activeDevices.releaseDevice(ref, reason)
+        } catch (e: LeaseExpiredException) {
+            throw e
         } catch (e: DeviceNotFoundException) {
             logger.warn("Skipping $ref release because no node knows about it")
         }
