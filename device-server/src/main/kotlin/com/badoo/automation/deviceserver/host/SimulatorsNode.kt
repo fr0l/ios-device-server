@@ -14,6 +14,7 @@ import com.badoo.automation.deviceserver.host.pool.LeaseExpiredException
 import com.badoo.automation.deviceserver.host.pool.LeaseTable
 import com.badoo.automation.deviceserver.host.pool.SimulatorLease
 import com.badoo.automation.deviceserver.host.pool.SpawnedSimulator
+import com.badoo.automation.deviceserver.host.pool.UnsupportedResetException
 import com.badoo.automation.deviceserver.ios.simulator.ISimulator
 import com.badoo.automation.deviceserver.ios.simulator.periodicTasksPool
 import com.badoo.automation.deviceserver.repository.SimulatorRegistry
@@ -72,6 +73,8 @@ class SimulatorsNode(
     private val privatePortsById = ConcurrentHashMap<String, DeviceAllocatedPorts>()
     private val disposing: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val leases = LeaseTable(clock)
+    // Short: guards lease removal against a reset's swap, so a removed lease never gets a new simulator.
+    private val leasesLock = Any()
 
     private val logger = LoggerFactory.getLogger(javaClass.simpleName)
     private val logMarker = MapEntriesAppendingMarker(
@@ -126,6 +129,35 @@ class SimulatorsNode(
         }
     }
 
+    /** Swaps the lease's clone for a fresh one; ref, public endpoints and expiry stay the same. */
+    fun resetDevice(ref: DeviceRef): DeviceDTO {
+        val lease = leases.get(ref)
+        if (!lease.userCaps.isSimulatorClone) {
+            throw UnsupportedResetException("Reset is supported only for cloned simulators")
+        }
+
+        // Held through the spawn as in create: deleteOrphanClones takes a clone missing from createdSimulators
+        // for an orphan. No capacity check: the old clone moves to disposing, so the extra one is transient.
+        createSimulatorForTestsLock.withLock {
+            val spawned = spawnSimulator(lease.userCaps, isSimulatorClone = true)
+            val previous = try {
+                synchronized(leasesLock) {
+                    leases.get(ref) // a released or expired lease is terminal and must not get a new simulator
+                    lease.swap(spawned.simulator, spawned.privatePorts)
+                }
+            } catch (e: DeviceNotFoundException) {
+                disposeSimulator(spawned.simulator, isSimulatorClone = true, "Lease $ref ended during reset")
+                throw e
+            }
+            disposeSimulator(previous, isSimulatorClone = true, "Reset of lease $ref")
+            logger.info(
+                simulatorMarker(ref, spawned.simulator.udid, mapOf("lease_event" to "lease_reset", "old_udid" to previous.udid)),
+                "Lease $ref lease_reset, simulator ${previous.udid} replaced by ${spawned.simulator.udid}"
+            )
+            return lease.toDto()
+        }
+    }
+
     private fun spawnSimulator(desiredCaps: DesiredCapabilities, isSimulatorClone: Boolean): SpawnedSimulator {
         val usedUdids = createdSimulators.map { it.value.udid }.toSet()
 
@@ -172,7 +204,7 @@ class SimulatorsNode(
     // TODO: Remove simulator completely
     // This should be exposed and used not by tests but by infra code
     override fun deleteSimulatorWithForce(deviceRef: DeviceRef, reason: String) {
-        val lease = leases.remove(deviceRef)
+        val lease = removeLease(deviceRef)
             ?: return
 
         releaseLease(lease, "lease_released", "deleteSimulatorWithForce $reason")
@@ -183,7 +215,7 @@ class SimulatorsNode(
     }
 
     override fun deleteReleaseDeviceForTests(deviceRef: DeviceRef, reason: String): Boolean {
-        val lease = leases.remove(deviceRef)
+        val lease = removeLease(deviceRef)
         if (lease == null) {
             try {
                 leases.get(deviceRef)
@@ -198,6 +230,8 @@ class SimulatorsNode(
         releaseLease(lease, "lease_released", "deleteReleaseDeviceForTests $reason")
         return true
     }
+
+    private fun removeLease(ref: DeviceRef): SimulatorLease? = synchronized(leasesLock) { leases.remove(ref) }
 
     private fun releaseLease(lease: SimulatorLease, event: String, reason: String) {
         logLeaseEvent(lease, event)
@@ -327,7 +361,8 @@ class SimulatorsNode(
         // Per lease: a throwing task would stop the periodic expiry and skip the other leases.
         leases.expired(clock.instant()).forEach { expired ->
             try {
-                leases.expire(expired.ref)?.let { releaseLease(it, "lease_expired", "Lease expired") }
+                synchronized(leasesLock) { leases.expire(expired.ref) }
+                    ?.let { releaseLease(it, "lease_expired", "Lease expired") }
             } catch (e: Exception) {
                 logger.error(logMarker, "Failed to expire simulator lease ${expired.ref}", e)
             }
@@ -358,7 +393,7 @@ class SimulatorsNode(
         logger.info(logMarker, "Finalising simulator pool for ${remote.hostName}")
 
         leases.all().parallelStream().forEach { lease ->
-            leases.remove(lease.ref)?.let { releaseLease(it, "lease_released", "Finalising pool for ${remote.hostName}") }
+            removeLease(lease.ref)?.let { releaseLease(it, "lease_released", "Finalising pool for ${remote.hostName}") }
         }
         simulatorsDisposeExecutorService.shutdown()
         try {

@@ -10,7 +10,6 @@ import org.mockito.kotlin.whenever
 import org.hamcrest.CoreMatchers.equalTo
 import org.hamcrest.CoreMatchers.sameInstance
 import org.hamcrest.MatcherAssert.assertThat
-import org.junit.Ignore
 import org.junit.Test
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
@@ -19,7 +18,6 @@ import java.net.URI
 
 private val happyEmpty: Map<Unit, Unit> = mapOf()
 
-@Ignore
 class DevicesControllerTest {
     private var deviceManager: DeviceManager = mockThis()
     private var expectedArray = ByteArray(3)
@@ -95,6 +93,16 @@ class DevicesControllerTest {
 
         verify(deviceManager, times(1)).clearSafariCookies(deviceRef)
         assertThat(actualResult, equalTo(happyEmpty))
+    }
+
+    @Test
+    fun controlDeviceResetReturnsDto() {
+        whenever(deviceManager.resetDevice(deviceRef)).thenReturn(expectedDeviceDTO)
+
+        val actualResult = deviceServer.controlDevice(deviceRef, json("""{"action":"reset"}"""))
+
+        verify(deviceManager, times(1)).resetDevice(deviceRef)
+        assertThat(actualResult, sameInstance(expectedDeviceDTO))
     }
 
     @Test

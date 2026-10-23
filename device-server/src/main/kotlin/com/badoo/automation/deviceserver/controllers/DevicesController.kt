@@ -24,11 +24,12 @@ class DevicesController(private val deviceManager: DeviceManager) {
         return deviceManager.getGetDeviceDTO(ref)
     }
 
-    fun controlDevice(ref: DeviceRef, jsonContent: JsonNode): EmptyMap {
+    fun controlDevice(ref: DeviceRef, jsonContent: JsonNode): Any {
         val action = jsonContent["action"]?.asText()
         when (action) {
             "clear_safari_cookies" -> deviceManager.clearSafariCookies(ref)
             "shake" -> deviceManager.shake(ref)
+            "reset" -> return deviceManager.resetDevice(ref)
             else -> throw IllegalArgumentException("Unknown action $action")
         }
         return happy

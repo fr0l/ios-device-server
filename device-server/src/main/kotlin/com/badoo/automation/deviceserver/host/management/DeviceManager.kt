@@ -13,6 +13,7 @@ import com.badoo.automation.deviceserver.host.SimulatorsNode
 import com.badoo.automation.deviceserver.host.management.errors.DeviceNotFoundException
 import com.badoo.automation.deviceserver.host.management.errors.NoAliveNodesException
 import com.badoo.automation.deviceserver.host.pool.LeaseExpiredException
+import com.badoo.automation.deviceserver.host.pool.UnsupportedResetException
 import com.badoo.automation.deviceserver.ios.ActiveDevices
 import com.badoo.automation.deviceserver.util.deleteRecursivelyIfExist
 import com.badoo.automation.deviceserver.util.ensureDirectoryExists
@@ -146,6 +147,12 @@ class DeviceManager(
 
     fun shake(ref: DeviceRef) {
         activeDevices.getNodeFor(ref).shake(ref)
+    }
+
+    fun resetDevice(ref: DeviceRef): DeviceDTO {
+        val node = activeDevices.getNodeFor(ref) as? SimulatorsNode
+            ?: throw UnsupportedResetException("Reset is supported for simulators only")
+        return node.resetDevice(ref)
     }
 
     fun openUrl(ref: DeviceRef, url: String) {

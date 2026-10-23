@@ -12,6 +12,7 @@ import com.badoo.automation.deviceserver.host.management.PortAllocator
 import com.badoo.automation.deviceserver.host.management.PublicPortPool
 import com.badoo.automation.deviceserver.host.management.errors.DeviceNotFoundException
 import com.badoo.automation.deviceserver.host.pool.LeaseExpiredException
+import com.badoo.automation.deviceserver.host.pool.UnsupportedResetException
 import com.badoo.automation.deviceserver.ios.ActiveDevices
 import com.badoo.automation.deviceserver.ios.simulator.ISimulator
 import com.badoo.automation.deviceserver.util.TcpRelay
@@ -19,6 +20,7 @@ import com.badoo.automation.deviceserver.util.WdaSimulatorBundles
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -36,6 +38,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertFailsWith
 import com.badoo.automation.deviceserver.simctl.models.Simulator as SimulatorModel
@@ -54,9 +57,10 @@ class SimulatorsNodeLeaseTest {
         on { hostName } doReturn "host"
     }
     private val udidCounter = AtomicInteger()
-    private val simulators = mutableMapOf<String, ISimulator>()
+    private val simulators = java.util.concurrent.ConcurrentHashMap<String, ISimulator>()
     private val simulatorProvider = mock<SimulatorProvider> {
         on { createSimulatorClone(any(), any()) } doAnswer { simulatorModel("CLONE-${udidCounter.incrementAndGet()}") }
+        on { createBaseSimulator(any()) } doAnswer { simulatorModel("BASE-1") }
     }
     private val privatePortsCounter = AtomicInteger(43000)
     private val portAllocator = mock<PortAllocator> {
@@ -180,6 +184,105 @@ class SimulatorsNodeLeaseTest {
         } finally {
             disposeGate.countDown()
         }
+    }
+
+    @Test
+    fun resetKeepsRefAndPublicEndpoints() {
+        val node = node()
+        val before = node.createDeviceForTests(caps)
+
+        val after = node.resetDevice(before.ref)
+
+        assertEquals(before.ref, after.ref)
+        assertEquals(before.wda_endpoint, after.wda_endpoint)
+        assertEquals(before.calabash_endpoint, after.calabash_endpoint)
+        assertEquals(before.mjpeg_server_port, after.mjpeg_server_port)
+        assertNotEquals(before.info.udid, after.info.udid)
+        assertEquals("CLONE-2", node.getDeviceDTO(before.ref).info.udid)
+    }
+
+    @Test
+    fun resetDisposesOldClone() {
+        val node = node()
+        val dto = node.createDeviceForTests(caps)
+
+        node.resetDevice(dto.ref)
+
+        verify(simulators.getValue("CLONE-1"), timeout(2000)).release(any())
+        verify(simulatorProvider, timeout(2000)).deleteSimulator("CLONE-1")
+        verify(portAllocator, timeout(2000)).deallocateDAP(DeviceAllocatedPorts(43000, 43001, 43002))
+        assertSame(simulators.getValue("CLONE-2"), node.getDeviceFor(dto.ref))
+    }
+
+    @Test
+    fun resetDoesNotExtendLease() {
+        val node = node()
+        val dto = node.createDeviceForTests(caps)
+
+        clock.now = clock.now.plus(Duration.ofMinutes(59))
+        node.resetDevice(dto.ref)
+        clock.now = clock.now.plus(Duration.ofMinutes(2))
+        node.reconcile()
+
+        assertFailsWith<LeaseExpiredException> { node.getDeviceFor(dto.ref) }
+        verify(simulatorProvider, timeout(2000)).deleteSimulator("CLONE-2")
+    }
+
+    @Test
+    fun resetOfBaseSimulatorIsRejected() {
+        val node = node()
+        val dto = node.createDeviceForTests(caps.copy(isSimulatorClone = false))
+
+        val e = assertFailsWith<UnsupportedResetException> { node.resetDevice(dto.ref) }
+
+        assertEquals("Reset is supported only for cloned simulators", e.message)
+        assertEquals("BASE-1", node.getDeviceDTO(dto.ref).info.udid)
+    }
+
+    @Test
+    fun resetOfReleasedLeaseIsNotFound() {
+        val node = node()
+        val dto = node.createDeviceForTests(caps)
+        node.deleteReleaseDeviceForTests(dto.ref, "test")
+
+        assertFailsWith<DeviceNotFoundException> { node.resetDevice(dto.ref) }
+    }
+
+    @Test
+    fun resetRacingReleaseLeavesNoOrphan() {
+        val node = node()
+        // A slow clone lets releases land before, during and after the reset's spawn.
+        whenever(simulatorProvider.createSimulatorClone(any(), any())).doAnswer {
+            Thread.sleep(3)
+            simulatorModel("CLONE-${udidCounter.incrementAndGet()}")
+        }
+
+        repeat(50) { iteration ->
+            val dto = node.createDeviceForTests(caps)
+            val barrier = CyclicBarrier(2)
+            val reset = Thread {
+                barrier.await()
+                try {
+                    node.resetDevice(dto.ref)
+                } catch (e: DeviceNotFoundException) {
+                    // lost the race to release
+                }
+            }
+            val release = Thread {
+                barrier.await()
+                // Staggered against the slow clone above.
+                Thread.sleep(iteration % 8L)
+                node.deleteReleaseDeviceForTests(dto.ref, "race")
+            }
+            listOf(reset, release).onEach { it.start() }.forEach { it.join() }
+        }
+
+        val spawned = udidCounter.get()
+        (1..spawned).forEach { verify(simulatorProvider, timeout(2000)).deleteSimulator("CLONE-$it") }
+        assertTrue(node.list().isEmpty())
+        val deadline = System.nanoTime() + Duration.ofSeconds(2).toNanos()
+        while (node.capacityRemaining(caps) < 1F && System.nanoTime() < deadline) Thread.sleep(10)
+        assertEquals(1F, node.capacityRemaining(caps))
     }
 
     private fun node(limit: Int = 2) = SimulatorsNode(
