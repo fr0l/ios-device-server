@@ -24,11 +24,14 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.kotlin.after
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.timeout
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import java.net.URI
@@ -237,6 +240,50 @@ class SimulatorsNodeLeaseTest {
 
         assertEquals("Reset is supported only for cloned simulators", e.message)
         assertEquals("BASE-1", node.getDeviceDTO(dto.ref).info.udid)
+    }
+
+    @Test
+    fun releaseOfUdidPinnedLeaseKeepsSimulator() {
+        val node = node()
+        val dto = node.createDeviceForTests(caps.copy(udid = "CLONE-1"))
+
+        node.deleteReleaseDeviceForTests(dto.ref, "test")
+
+        verify(simulators.getValue("CLONE-1"), timeout(2000)).release(any())
+        verify(simulatorProvider, after(300).never()).deleteSimulator(any())
+    }
+
+    @Test
+    fun expiryOfUdidPinnedLeaseKeepsSimulator() {
+        val node = node()
+        node.createDeviceForTests(caps.copy(udid = "CLONE-1"))
+
+        clock.now = clock.now.plus(Duration.ofMinutes(61))
+        node.reconcile()
+
+        verify(simulators.getValue("CLONE-1"), timeout(2000)).release(any())
+        verify(simulatorProvider, after(300).never()).deleteSimulator(any())
+    }
+
+    @Test
+    fun resetOfUdidPinnedLeaseIsRejected() {
+        val node = node()
+        val dto = node.createDeviceForTests(caps.copy(udid = "CLONE-1"))
+
+        val e = assertFailsWith<UnsupportedResetException> { node.resetDevice(dto.ref) }
+
+        assertEquals("Reset is supported only for cloned simulators", e.message)
+        assertEquals("CLONE-1", node.getDeviceDTO(dto.ref).info.udid)
+    }
+
+    @Test
+    fun forceDeleteOfUdidPinnedLeaseDeletesSimulatorOnce() {
+        val node = node()
+        val dto = node.createDeviceForTests(caps.copy(udid = "CLONE-1"))
+
+        node.deleteSimulatorWithForce(dto.ref, "test")
+
+        verify(simulatorProvider, after(300).times(1)).deleteSimulator("CLONE-1")
     }
 
     @Test

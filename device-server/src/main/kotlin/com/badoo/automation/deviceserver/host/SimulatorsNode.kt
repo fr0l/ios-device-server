@@ -111,7 +111,7 @@ class SimulatorsNode(
             spawnSimulator(spec.toDesiredCapabilities(), isSimulatorClone = true)
 
         override fun dispose(clone: SpawnedSimulator, reason: String) =
-            disposeSimulator(clone.simulator, isSimulatorClone = true, reason)
+            disposeSimulator(clone.simulator, deleteOnDispose = true, reason)
     }, clock)
 
     init {
@@ -150,7 +150,7 @@ class SimulatorsNode(
             // No refill here: hand-out stays instant, the reconcile tick raises the replacement.
             val clone = poolMode.take(desiredCaps)
             // Pool caps, not the request's: a reset re-raises the clone the way the pool prepares them.
-            return leaseSimulator(poolMode.cloneCaps, clone, isSimulatorClone = true, poolMode.leaseTimeout)
+            return leaseSimulator(poolMode.cloneCaps, clone, deleteOnDispose = true, poolMode.leaseTimeout)
         }
     }
 
@@ -165,34 +165,36 @@ class SimulatorsNode(
             logger.info(logMarker, "Will create simulator for desired capabilities: $desiredCaps . ${Thread.currentThread().threadId()}")
 
             val spawned = spawnSimulator(desiredCaps, isSimulatorClone)
-            return leaseSimulator(desiredCaps, spawned, isSimulatorClone, defaultLeaseTimeout)
+            // A udid-pinned request may name any simulator, base or hand-made, so it is never deleted.
+            val deleteOnDispose = isSimulatorClone && desiredCaps.udid.isNullOrBlank()
+            return leaseSimulator(desiredCaps, spawned, deleteOnDispose, defaultLeaseTimeout)
         }
     }
 
     private fun leaseSimulator(
         caps: DesiredCapabilities,
         spawned: SpawnedSimulator,
-        isSimulatorClone: Boolean,
+        deleteOnDispose: Boolean,
         timeout: Duration
     ): DeviceDTO {
         val publicPorts = try {
             publicPortPool.allocateDAP()
         } catch (e: Exception) {
-            disposeSimulator(spawned.simulator, isSimulatorClone, "No public ports")
+            disposeSimulator(spawned.simulator, deleteOnDispose, "No public ports")
             throw e
         }
 
         val host = remote.publicHostName
         val lease = SimulatorLease(
             newLeaseRef(host), caps, publicPorts, host, spawned.simulator, spawned.privatePorts,
-            clock.instant(), timeout, relayFactory = { listen, target -> relayFactory(listen, host, target) }
+            clock.instant(), timeout, deleteOnDispose, relayFactory = { listen, target -> relayFactory(listen, host, target) }
         )
         try {
             lease.start()
         } catch (e: Exception) {
             lease.close()
             publicPortPool.deallocateDAP(publicPorts)
-            disposeSimulator(spawned.simulator, isSimulatorClone, "Failed to start relays for ${lease.ref}")
+            disposeSimulator(spawned.simulator, deleteOnDispose, "Failed to start relays for ${lease.ref}")
             throw e
         }
 
@@ -205,7 +207,7 @@ class SimulatorsNode(
     /** Swaps the lease's clone for a fresh one; ref, public endpoints and expiry stay the same. */
     fun resetDevice(ref: DeviceRef): DeviceDTO {
         val lease = leases.get(ref)
-        if (!lease.userCaps.isSimulatorClone) {
+        if (!lease.deleteOnDispose) {
             throw UnsupportedResetException("Reset is supported only for cloned simulators")
         }
 
@@ -220,10 +222,10 @@ class SimulatorsNode(
                         lease.swap(spawned.simulator, spawned.privatePorts)
                     }
                 } catch (e: Exception) {
-                    disposeSimulator(spawned.simulator, isSimulatorClone = true, "Lease $ref ended during reset")
+                    disposeSimulator(spawned.simulator, deleteOnDispose = true, "Lease $ref ended during reset")
                     throw e
                 }
-                disposeSimulator(previous, isSimulatorClone = true, "Reset of lease $ref")
+                disposeSimulator(previous, deleteOnDispose = true, "Reset of lease $ref")
                 logger.info(
                     simulatorMarker(ref, spawned.simulator.udid, mapOf("lease_event" to "lease_reset", "old_udid" to previous.udid)),
                     "Lease $ref lease_reset, simulator ${previous.udid} replaced by ${spawned.simulator.udid}"
@@ -285,8 +287,8 @@ class SimulatorsNode(
             ?: return
 
         releaseLease(lease, "lease_released", "deleteSimulatorWithForce $reason")
-        if (!lease.userCaps.isSimulatorClone) {
-            // Force also deletes base simulators; their disposal is synchronous, so it is shut down by now.
+        if (!lease.deleteOnDispose) {
+            // Force also deletes kept simulators; their disposal is synchronous, so it is shut down by now.
             simulatorProvider.deleteSimulator(lease.simulator.udid)
         }
     }
@@ -318,7 +320,7 @@ class SimulatorsNode(
             logger.error(simulatorMarker(lease.ref, lease.simulator.udid), "Failed to close relays of lease ${lease.ref}", e)
         }
         publicPortPool.deallocateDAP(lease.publicPorts)
-        disposeSimulator(lease.simulator, lease.userCaps.isSimulatorClone, "$reason ${lease.ref}")
+        disposeSimulator(lease.simulator, lease.deleteOnDispose, "$reason ${lease.ref}")
         if (poolMode.state != PoolState.OnDemand) {
             underNodeLock { poolMode.onLeasesChanged(leases.size) }
             // After the dispose is scheduled, so the replacement clone does not wait for the old one's delete.
@@ -342,10 +344,10 @@ class SimulatorsNode(
     }
 
     /**
-     * Clones are shut down and deleted in the background so their slot frees at once. Base simulators are
-     * reused by the next create, so they are released synchronously to keep two users off one simulator.
+     * Clones are shut down and deleted in the background so their slot frees at once. Base and udid-pinned
+     * simulators are reused by the next create, so they are released synchronously to keep two users off one.
      */
-    private fun disposeSimulator(simulator: ISimulator, isSimulatorClone: Boolean, reason: String) {
+    private fun disposeSimulator(simulator: ISimulator, deleteOnDispose: Boolean, reason: String) {
         val id = simulator.ref
         disposing.add(id)
 
@@ -353,7 +355,7 @@ class SimulatorsNode(
             try {
                 simulator.release(reason)
                 cancelPrepareSimulatorTask(id, reason)
-                if (isSimulatorClone) {
+                if (deleteOnDispose) {
                     simulatorProvider.deleteSimulator(simulator.udid)
                 }
             } catch (e: Exception) {
@@ -368,7 +370,7 @@ class SimulatorsNode(
             }
         }
 
-        if (isSimulatorClone) simulatorsDisposeExecutorService.submit(dispose) else dispose()
+        if (deleteOnDispose) simulatorsDisposeExecutorService.submit(dispose) else dispose()
     }
 
     private fun liveSimulatorsCount(): Int = createdSimulators.size - disposing.size

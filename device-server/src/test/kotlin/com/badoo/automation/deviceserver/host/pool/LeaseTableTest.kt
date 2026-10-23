@@ -33,7 +33,7 @@ class LeaseTableTest {
         simulator: ISimulator = mock(),
         relays: MutableList<TcpRelay> = mutableListOf()
     ) = SimulatorLease(
-        ref, caps, publicPorts, "host", simulator, privatePorts, created, timeout,
+        ref, caps, publicPorts, "host", simulator, privatePorts, created, timeout, deleteOnDispose = true,
         relayFactory = { _, _ -> mock<TcpRelay>().also { relays.add(it) } }
     )
 
@@ -95,7 +95,7 @@ class LeaseTableTest {
         val old = lease("old")
         val fresh = SimulatorLease(
             "fresh", caps, publicPorts, "host", mock(), privatePorts,
-            Instant.parse("2026-10-23T09:30:00Z"), timeout, relayFactory = { _, _ -> mock() }
+            Instant.parse("2026-10-23T09:30:00Z"), timeout, deleteOnDispose = true, relayFactory = { _, _ -> mock() }
         )
         table.add(old)
         table.add(fresh)

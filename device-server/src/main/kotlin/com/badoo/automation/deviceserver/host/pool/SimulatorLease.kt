@@ -23,6 +23,8 @@ class SimulatorLease(
     initialPrivatePorts: DeviceAllocatedPorts,
     val createdAt: Instant,
     val timeout: Duration,
+    /** False for base and udid-pinned simulators: they are not ours to delete, nor to reset. */
+    val deleteOnDispose: Boolean,
     relayFactory: (listen: Int, target: Int) -> TcpRelay = { l, t -> TcpRelay(l, publicHost, t) }
 ) {
     // One field so readers never see a simulator paired with another simulator's ports.
