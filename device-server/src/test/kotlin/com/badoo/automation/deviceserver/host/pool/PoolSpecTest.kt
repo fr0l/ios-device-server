@@ -55,6 +55,38 @@ class PoolSpecTest {
     }
 
     @Test
+    fun matchesBlankUdidAsAbsent() =
+        assertTrue(spec.matches(DesiredCapabilities("", "iPhone 11", "iOS 26.5", deviceType = DeviceType.Simulator)))
+
+    @Test
+    fun mismatchMessageNamesBaseSimulatorRequest() {
+        assertEquals(
+            "Pool serves only cloned simulators of iPhone 11 / iOS 26.5; requested a base simulator. " +
+                "Disable the pool to get other devices.",
+            spec.mismatchMessage(caps(clone = false))
+        )
+    }
+
+    @Test
+    fun mismatchMessageNamesUdidRequest() {
+        val udid = "A1B2C3D4-0000-0000-0000-000000000000"
+        assertEquals(
+            "Pool serves only cloned simulators of iPhone 11 / iOS 26.5; requested udid $udid. " +
+                "Disable the pool to get other devices.",
+            spec.mismatchMessage(DesiredCapabilities(udid, "iPhone 11", "iOS 26.5"))
+        )
+    }
+
+    @Test
+    fun mismatchMessageNamesDeviceRequest() {
+        assertEquals(
+            "Pool serves only cloned simulators of iPhone 11 / iOS 26.5; requested a real device. " +
+                "Disable the pool to get other devices.",
+            spec.mismatchMessage(caps(os = "26.5", deviceType = DeviceType.Device))
+        )
+    }
+
+    @Test
     fun convertsToCloneSimulatorCapabilities() {
         val wdaSpec = spec.copy(useWda = true)
 

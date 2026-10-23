@@ -14,15 +14,19 @@ data class PoolSpec(
     @JsonProperty("lease_timeout_minutes") val leaseTimeoutMinutes: Long? = null
 ) {
     fun matches(caps: DesiredCapabilities): Boolean =
-        caps.udid == null &&
-            caps.model == model &&
-            caps.osVersion == osVersion &&
+        caps.udid.isNullOrBlank() &&
+            isSameSimulator(caps) &&
             caps.requestedDeviceType == DeviceType.Simulator &&
             caps.isSimulatorClone
 
-    fun mismatchMessage(caps: DesiredCapabilities): String =
-        "Pool serves only $model / $os; requested ${caps.model ?: "any model"} / " +
-            "${caps.os ?: "any OS"}. Disable the pool to get other devices."
+    fun mismatchMessage(caps: DesiredCapabilities): String {
+        val mismatch = if (isSameSimulator(caps)) {
+            "Pool serves only cloned simulators of $model / $os; requested ${otherKindOf(caps)}"
+        } else {
+            "Pool serves only $model / $os; requested ${caps.model ?: "any model"} / ${caps.os ?: "any OS"}"
+        }
+        return "$mismatch. Disable the pool to get other devices."
+    }
 
     fun toDesiredCapabilities(): DesiredCapabilities = DesiredCapabilities(
         udid = null,
@@ -34,4 +38,13 @@ data class PoolSpec(
     )
 
     private val osVersion: String get() = os.substringAfter("iOS").trim()
+
+    private fun isSameSimulator(caps: DesiredCapabilities): Boolean =
+        caps.model == model && caps.osVersion == osVersion
+
+    private fun otherKindOf(caps: DesiredCapabilities): String = when {
+        !caps.udid.isNullOrBlank() -> "udid ${caps.udid}"
+        caps.requestedDeviceType != DeviceType.Simulator -> "a real device"
+        else -> "a base simulator"
+    }
 }
