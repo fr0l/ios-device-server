@@ -1,0 +1,62 @@
+package com.badoo.automation.deviceserver.host.pool
+
+import com.badoo.automation.deviceserver.data.DesiredCapabilities
+import com.badoo.automation.deviceserver.data.DeviceType
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PoolSpecTest {
+    private val spec = PoolSpec(model = "iPhone 11", os = "iOS 26.5")
+
+    private fun caps(
+        model: String? = "iPhone 11",
+        os: String? = "iOS 26.5",
+        clone: Boolean = true,
+        deviceType: DeviceType? = null
+    ) = DesiredCapabilities(null, model, os, isSimulatorClone = clone, deviceType = deviceType)
+
+    @Test
+    fun matchesSameModelAndOs() = assertTrue(spec.matches(caps()))
+
+    @Test
+    fun matchesOsWithoutPrefix() = assertTrue(spec.matches(caps(os = "26.5")))
+
+    @Test
+    fun rejectsOtherModel() = assertFalse(spec.matches(caps(model = "iPhone 15")))
+
+    @Test
+    fun rejectsOtherOs() = assertFalse(spec.matches(caps(os = "iOS 18.0")))
+
+    @Test
+    fun rejectsMissingModelOrOs() {
+        assertFalse(spec.matches(caps(model = null)))
+        assertFalse(spec.matches(caps(os = null)))
+    }
+
+    @Test
+    fun rejectsBaseSimulatorRequest() = assertFalse(spec.matches(caps(clone = false)))
+
+    @Test
+    fun rejectsDeviceType() = assertFalse(spec.matches(caps(deviceType = DeviceType.Device)))
+
+    @Test
+    fun mismatchMessageNamesBoth() {
+        assertEquals(
+            "Pool serves only iPhone 11 / iOS 26.5; requested iPhone 15 / iOS 26.5. " +
+                "Disable the pool to get other devices.",
+            spec.mismatchMessage(caps(model = "iPhone 15"))
+        )
+    }
+
+    @Test
+    fun convertsToCloneSimulatorCapabilities() {
+        val wdaSpec = spec.copy(useWda = true)
+
+        assertEquals(
+            DesiredCapabilities(null, "iPhone 11", "iOS 26.5", true, true, DeviceType.Simulator),
+            wdaSpec.toDesiredCapabilities()
+        )
+    }
+}
