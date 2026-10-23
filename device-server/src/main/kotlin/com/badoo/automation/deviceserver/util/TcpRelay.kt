@@ -82,6 +82,8 @@ class TcpRelay(
         connections += client
         connections += backend
         try {
+            // retarget() may have cleared connections before they were registered above
+            if (this.targetPort != targetPort) return
             val upstream = executor.submit { pump(client, backend) }
             pump(backend, client)
             upstream.get()
