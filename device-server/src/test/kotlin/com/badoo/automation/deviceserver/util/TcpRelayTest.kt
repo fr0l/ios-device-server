@@ -6,6 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.atomic.AtomicInteger
 
 class TcpRelayTest {
     private val closeables = mutableListOf<AutoCloseable>()
@@ -17,11 +18,12 @@ class TcpRelayTest {
 
     private fun freePort(): Int = ServerSocket(0).use { it.localPort }
 
-    private fun echoServer(): ServerSocket {
+    private fun echoServer(accepted: AtomicInteger = AtomicInteger()): ServerSocket {
         val server = ServerSocket(0).cleanedUp()
         Thread.startVirtualThread {
             while (!server.isClosed) {
                 val socket = try { server.accept() } catch (e: Exception) { return@startVirtualThread }
+                accepted.incrementAndGet()
                 Thread.startVirtualThread {
                     socket.use { it.getInputStream().copyTo(it.getOutputStream()) }
                 }
@@ -94,5 +96,48 @@ class TcpRelayTest {
         val error = runCatching { TcpRelay(taken.localPort, "127.0.0.1", freePort()).start() }.exceptionOrNull()
 
         assertTrue(error is java.io.IOException)
+    }
+
+    @Test
+    fun retargetSendsNewConnectionsToNewTarget() {
+        val acceptedByA = AtomicInteger()
+        val acceptedByB = AtomicInteger()
+        val a = echoServer(acceptedByA)
+        val b = echoServer(acceptedByB)
+        val listenPort = freePort()
+        val relay = TcpRelay(listenPort, "127.0.0.1", a.localPort).cleanedUp()
+        relay.start()
+
+        relay.retarget(b.localPort)
+
+        Socket("127.0.0.1", listenPort).use { client ->
+            client.soTimeout = 5_000
+            client.getOutputStream().write("ping".toByteArray())
+            client.shutdownOutput()
+
+            assertEquals("ping", client.getInputStream().readBytes().decodeToString())
+        }
+        assertEquals(1, acceptedByB.get())
+        assertEquals(0, acceptedByA.get())
+    }
+
+    @Test
+    fun retargetClosesLiveConnections() {
+        val a = echoServer()
+        val b = echoServer()
+        val listenPort = freePort()
+        val relay = TcpRelay(listenPort, "127.0.0.1", a.localPort).cleanedUp()
+        relay.start()
+
+        Socket("127.0.0.1", listenPort).use { client ->
+            client.soTimeout = 5_000
+            client.getOutputStream().write(1)
+            assertEquals(1, client.getInputStream().read())
+
+            relay.retarget(b.localPort)
+
+            val end = runCatching { client.getInputStream().read() }.getOrDefault(-1)
+            assertEquals(-1, end)
+        }
     }
 }

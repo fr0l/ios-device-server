@@ -14,11 +14,12 @@ import java.util.concurrent.RejectedExecutionException
 class TcpRelay(
     private val listenPort: Int,
     private val targetHost: String,
-    private val targetPort: Int,
+    targetPort: Int,
     private val connectTimeoutMillis: Int = 3_000
 ) : AutoCloseable {
     private val logger = LoggerFactory.getLogger(javaClass.simpleName)
     private val executor = Executors.newVirtualThreadPerTaskExecutor()
+    @Volatile private var targetPort: Int = targetPort
     private val connections = ConcurrentHashMap.newKeySet<Socket>()
     private var serverSocket: ServerSocket? = null
 
@@ -42,6 +43,14 @@ class TcpRelay(
         executor.shutdownNow()
     }
 
+    /** Sends later connections to [targetPort] and closes live ones. */
+    @Synchronized
+    fun retarget(targetPort: Int) {
+        this.targetPort = targetPort
+        connections.forEach { it.closeQuietly() }
+        connections.clear()
+    }
+
     private fun acceptLoop(server: ServerSocket) {
         while (!server.isClosed) {
             val client = try {
@@ -58,6 +67,7 @@ class TcpRelay(
     }
 
     private fun relay(client: Socket) {
+        val targetPort = targetPort
         val backend = Socket()
         try {
             backend.connect(InetSocketAddress(targetHost, targetPort), connectTimeoutMillis)
