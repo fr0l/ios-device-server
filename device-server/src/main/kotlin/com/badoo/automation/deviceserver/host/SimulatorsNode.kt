@@ -120,6 +120,9 @@ class SimulatorsNode(
 
     // region: Pool mode
     fun enablePool(spec: PoolSpec): PoolStatusDto = underNodeLock {
+        if (spec.leaseTimeoutMinutes != null && spec.leaseTimeoutMinutes <= 0) {
+            throw PoolSpecMismatchException("lease_timeout_minutes must be positive")
+        }
         poolMode.checkCanEnable() // 409 before any simctl call
         try {
             simulatorProvider.checkCloneable(spec.toDesiredCapabilities())

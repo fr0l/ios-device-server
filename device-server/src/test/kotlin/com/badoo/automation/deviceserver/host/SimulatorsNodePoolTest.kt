@@ -329,6 +329,20 @@ class SimulatorsNodePoolTest {
     }
 
     @Test
+    fun enableWithNonPositiveLeaseTimeoutIsMismatch() {
+        val node = node()
+
+        listOf(0L, -5L).forEach { minutes ->
+            val e = assertFailsWith<PoolSpecMismatchException> {
+                node.enablePool(spec.copy(leaseTimeoutMinutes = minutes))
+            }
+            assertEquals("lease_timeout_minutes must be positive", e.message)
+        }
+        assertEquals(PoolState.OnDemand, node.poolStatus().state)
+        verify(simulatorProvider, never()).checkCloneable(any())
+    }
+
+    @Test
     fun fatalPoolErrorDrainsToOnDemand() {
         val node = node(limit = 2)
         warmUp(node, ready = 1)

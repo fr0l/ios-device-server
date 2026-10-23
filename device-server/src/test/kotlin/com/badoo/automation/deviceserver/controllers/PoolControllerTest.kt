@@ -86,6 +86,23 @@ class PoolControllerTest {
     }
 
     @Test
+    fun postPoolWithoutBodyIs400() = poolApplication {
+        assertEquals(HttpStatusCode.BadRequest, client.post("/pool").status)
+    }
+
+    @Test
+    fun postPoolWithMalformedBodyIs400() = poolApplication {
+        listOf("""{"model":""", """{"model":"iPhone 15"}""", "[]").forEach { body ->
+            val response = client.post("/pool") {
+                contentType(ContentType.Application.Json)
+                setBody(body)
+            }
+
+            assertEquals(body, HttpStatusCode.BadRequest, response.status)
+        }
+    }
+
+    @Test
     fun getPoolReturnsStatus() = poolApplication {
         whenever(deviceManager.poolStatus()).thenReturn(status)
 

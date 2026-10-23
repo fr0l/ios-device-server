@@ -14,6 +14,7 @@ import com.badoo.automation.deviceserver.host.pool.PoolSpec
 import com.badoo.automation.deviceserver.host.pool.PoolSpecMismatchException
 import com.badoo.automation.deviceserver.host.pool.PoolStateConflictException
 import com.badoo.automation.deviceserver.host.pool.UnsupportedResetException
+import com.fasterxml.jackson.core.JsonProcessingException
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.plugins.statuspages.*
@@ -76,7 +77,12 @@ internal fun Application.installStatusPages() {
 internal fun Route.poolRoutes(poolController: PoolController) {
     route("pool") {
         post {
-            call.respond(poolController.enable(JsonMapper().fromJson<PoolSpec>(call.request.receiveChannel().toInputStream())))
+            val spec = try {
+                JsonMapper().fromJson<PoolSpec>(call.request.receiveChannel().toInputStream())
+            } catch (e: JsonProcessingException) {
+                throw PoolSpecMismatchException("Invalid pool spec: ${e.originalMessage}")
+            }
+            call.respond(poolController.enable(spec))
         }
         delete {
             call.respond(poolController.disable())
