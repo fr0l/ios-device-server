@@ -110,7 +110,7 @@ class SimulatorsNode(
                 ref = ref,
                 remote = remote,
                 simulatorModel = simulatorModel,
-                ports = ports,
+                privatePorts = ports.private,
                 wdaSimulatorBundles = wdaSimulatorBundles,
                 useWda = desiredCaps.useWda,
                 disabledServices = disabledServices
