@@ -1,0 +1,366 @@
+package com.badoo.automation.deviceserver.host
+
+import com.badoo.automation.deviceserver.data.DesiredCapabilities
+import com.badoo.automation.deviceserver.data.DeviceAllocatedPorts
+import com.badoo.automation.deviceserver.data.DeviceInfo
+import com.badoo.automation.deviceserver.data.DeviceRef
+import com.badoo.automation.deviceserver.data.DeviceState
+import com.badoo.automation.deviceserver.data.SimulatorStatusDTO
+import com.badoo.automation.deviceserver.host.management.PortAllocator
+import com.badoo.automation.deviceserver.host.management.PublicPortPool
+import com.badoo.automation.deviceserver.host.pool.BaseSimulatorMissingException
+import com.badoo.automation.deviceserver.host.pool.LeaseExpiredException
+import com.badoo.automation.deviceserver.host.pool.PoolNotReadyException
+import com.badoo.automation.deviceserver.host.pool.PoolSpec
+import com.badoo.automation.deviceserver.host.pool.PoolSpecMismatchException
+import com.badoo.automation.deviceserver.host.pool.PoolState
+import com.badoo.automation.deviceserver.host.pool.PoolStatusDto
+import com.badoo.automation.deviceserver.ios.simulator.ISimulator
+import com.badoo.automation.deviceserver.util.TcpRelay
+import com.badoo.automation.deviceserver.util.WdaSimulatorBundles
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.timeout
+import org.mockito.kotlin.times
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
+import java.net.URI
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.assertFailsWith
+import com.badoo.automation.deviceserver.simctl.models.Simulator as SimulatorModel
+
+class SimulatorsNodePoolTest {
+    private class MutableClock(var now: Instant) : Clock() {
+        override fun instant(): Instant = now
+        override fun getZone(): ZoneId = ZoneOffset.UTC
+        override fun withZone(zone: ZoneId?): Clock = this
+    }
+
+    private val clock = MutableClock(Instant.parse("2026-10-23T09:00:00Z"))
+    private val spec = PoolSpec(model = "iPhone 11", os = "iOS 26.5")
+    private val caps = DesiredCapabilities(null, "iPhone 11", "iOS 26.5", isSimulatorClone = true)
+    private val remote = mock<IRemote> {
+        on { publicHostName } doReturn "host"
+        on { hostName } doReturn "host"
+    }
+    private val udidCounter = AtomicInteger()
+    private val simulators = ConcurrentHashMap<String, ISimulator>()
+    private val states = ConcurrentHashMap<String, DeviceState>()
+    private val simulatorProvider = mock<SimulatorProvider> {
+        on { createSimulatorClone(any(), any()) } doAnswer { simulatorModel("CLONE-${udidCounter.incrementAndGet()}") }
+    }
+    private val privatePortsCounter = AtomicInteger(43000)
+    private val portAllocator = mock<PortAllocator> {
+        on { allocateDAP() } doAnswer {
+            DeviceAllocatedPorts.fromList(List(3) { privatePortsCounter.getAndIncrement() })
+        }
+    }
+    private val simulatorFactory = object : ISimulatorFactory {
+        override fun newSimulator(
+            ref: DeviceRef,
+            remote: IRemote,
+            simulatorModel: SimulatorModel,
+            privatePorts: DeviceAllocatedPorts,
+            wdaSimulatorBundles: WdaSimulatorBundles,
+            useWda: Boolean,
+            disabledServices: List<String>
+        ): ISimulator = mockSimulator(simulatorModel.udid, ref, privatePorts).also {
+            simulators[simulatorModel.udid] = it
+        }
+    }
+    private val nodes = mutableListOf<SimulatorsNode>()
+
+    @After
+    fun tearDown() {
+        nodes.forEach { it.dispose() }
+    }
+
+    @Test
+    fun enableWithNoLeasesStartsWarming() {
+        val node = node(limit = 3)
+
+        val enabled = node.enablePool(spec)
+        assertEquals(PoolState.Pool, enabled.state)
+        assertEquals("pool", enabled.mode)
+        assertEquals(1, enabled.warming)
+
+        // one clone per lock hold: the rest come from the reconcile ticks
+        repeat(2) { node.reconcile() }
+
+        val status = node.poolStatus()
+        assertEquals(PoolState.Pool, status.state)
+        assertEquals(spec, status.spec)
+        assertEquals(3, status.limit)
+        assertEquals(3, status.warming)
+        assertEquals(0, status.ready)
+        assertEquals(0, status.leased)
+    }
+
+    @Test
+    fun enableWithLeasesIsPendingAndRejectsCreate() {
+        val node = node()
+        node.createDeviceForTests(caps)
+
+        val status = node.enablePool(spec)
+
+        assertEquals(PoolState.EnablePending, status.state)
+        assertEquals("on_demand", status.mode)
+        assertEquals(1, status.leased)
+        val e = assertFailsWith<PoolNotReadyException> { node.createDeviceForTests(caps) }
+        assertEquals("Pool is enable_pending; retry later", e.message)
+        verify(simulatorProvider, times(1)).createSimulatorClone(any(), any())
+    }
+
+    @Test
+    fun pendingBecomesPoolWhenLastLeaseReleased() {
+        val node = node()
+        val dto = node.createDeviceForTests(caps)
+        node.enablePool(spec)
+
+        node.deleteReleaseDeviceForTests(dto.ref, "test")
+
+        val status = node.poolStatus()
+        assertEquals(PoolState.Pool, status.state)
+        assertEquals(1, status.warming)
+    }
+
+    @Test
+    fun createServesReadyCloneInstantly() {
+        val node = node(limit = 2)
+        warmUp(node, ready = 1)
+        val spawnedBefore = udidCounter.get()
+
+        val dto = node.createDeviceForTests(caps)
+
+        assertEquals("CLONE-1", dto.info.udid)
+        assertEquals(DeviceState.CREATED, dto.state)
+        assertEquals(spawnedBefore, udidCounter.get())
+        assertEquals(1, node.poolStatus().leased)
+    }
+
+    @Test
+    fun createWithOtherModelIsMismatch() {
+        val node = node()
+        node.enablePool(spec)
+
+        val e = assertFailsWith<PoolSpecMismatchException> {
+            node.createDeviceForTests(caps.copy(model = "iPhone 15"))
+        }
+
+        assertEquals(
+            "Pool serves only iPhone 11 / iOS 26.5; requested iPhone 15 / iOS 26.5. Disable the pool to get other devices.",
+            e.message
+        )
+    }
+
+    @Test
+    fun createWhenNothingReadyIs503() {
+        val node = node()
+        node.enablePool(spec)
+
+        val e = assertFailsWith<PoolNotReadyException> { node.createDeviceForTests(caps) }
+
+        assertEquals("No ready simulator in the pool yet; retry later", e.message)
+    }
+
+    @Test
+    fun releaseRefillsBeforeOldCloneIsDeleted() {
+        val node = node(limit = 1)
+        warmUp(node, ready = 1)
+        val dto = node.createDeviceForTests(caps)
+        val disposeGate = CountDownLatch(1)
+        whenever(simulators.getValue("CLONE-1").release(any())).doAnswer { disposeGate.await() }
+
+        try {
+            node.deleteReleaseDeviceForTests(dto.ref, "test")
+
+            assertEquals(2, udidCounter.get())
+            assertEquals(1, node.poolStatus().warming)
+            verify(simulatorProvider, never()).deleteSimulator("CLONE-1")
+        } finally {
+            disposeGate.countDown()
+        }
+        verify(simulatorProvider, timeout(2000)).deleteSimulator("CLONE-1")
+    }
+
+    @Test
+    fun resetInPoolUsesReadyClone() {
+        val node = node(limit = 2)
+        warmUp(node, ready = 2)
+        val dto = node.createDeviceForTests(caps)
+
+        val after = node.resetDevice(dto.ref)
+
+        assertEquals(dto.ref, after.ref)
+        assertEquals("CLONE-2", after.info.udid)
+        assertEquals(DeviceState.CREATED, after.state)
+        assertEquals(3, udidCounter.get())
+        verify(simulatorProvider, timeout(2000)).deleteSimulator("CLONE-1")
+    }
+
+    @Test
+    fun disableDrainsThenReturnsToOnDemand() {
+        val node = node(limit = 3)
+        warmUp(node, ready = 2)
+        val dto = node.createDeviceForTests(caps)
+
+        val draining = node.disablePool()
+
+        assertEquals(PoolState.Draining, draining.state)
+        assertEquals("pool", draining.mode)
+        verify(simulatorProvider, timeout(2000)).deleteSimulator("CLONE-2")
+        val e = assertFailsWith<PoolNotReadyException> { node.createDeviceForTests(caps) }
+        assertEquals("Pool is draining; retry later", e.message)
+
+        node.deleteReleaseDeviceForTests(dto.ref, "test")
+
+        val status = node.poolStatus()
+        assertEquals(PoolState.OnDemand, status.state)
+        assertEquals("on_demand", status.mode)
+        assertNull(status.spec)
+        assertEquals(3, udidCounter.get())
+
+        // the clone still booting at disable is deleted once it is up, not handed out
+        states["CLONE-3"] = DeviceState.CREATED
+        node.reconcile()
+        verify(simulatorProvider, timeout(2000)).deleteSimulator("CLONE-3")
+
+        assertEquals("CLONE-4", node.createDeviceForTests(caps.copy(model = "iPhone 15")).info.udid)
+    }
+
+    @Test
+    fun pendingExpiresOldOnDemandLeases() {
+        val node = node()
+        val dto = node.createDeviceForTests(caps)
+        node.enablePool(spec.copy(leaseTimeoutMinutes = 10))
+
+        clock.now = clock.now.plus(Duration.ofMinutes(11))
+        node.reconcile()
+
+        val e = assertFailsWith<LeaseExpiredException> { node.getDeviceFor(dto.ref) }
+        assertTrue(e.message!!.startsWith("Lease ${dto.ref} expired after 10 min"))
+        assertEquals(PoolState.Pool, node.poolStatus().state)
+    }
+
+    @Test
+    fun poolLeaseUsesSpecTimeout() {
+        val node = node(limit = 1)
+        node.enablePool(spec.copy(leaseTimeoutMinutes = 5))
+        states["CLONE-1"] = DeviceState.CREATED
+        node.reconcile()
+        val dto = node.createDeviceForTests(caps)
+
+        clock.now = clock.now.plus(Duration.ofMinutes(5))
+        node.reconcile()
+
+        val e = assertFailsWith<LeaseExpiredException> { node.getDeviceFor(dto.ref) }
+        assertTrue(e.message!!.startsWith("Lease ${dto.ref} expired after 5 min"))
+    }
+
+    @Test
+    fun enableWithUnresolvableSpecIsMismatch() {
+        val node = node()
+        val message = "Unable to device type for desired capabilities"
+        whenever(simulatorProvider.checkCloneable(any())).thenThrow(BaseSimulatorMissingException(message))
+
+        val e = assertFailsWith<PoolSpecMismatchException> { node.enablePool(spec) }
+
+        assertEquals(message, e.message)
+        assertEquals(PoolState.OnDemand, node.poolStatus().state)
+    }
+
+    @Test
+    fun fatalPoolErrorDrainsToOnDemand() {
+        val node = node(limit = 2)
+        warmUp(node, ready = 1)
+        val dto = node.createDeviceForTests(caps)
+        val message = "Base simulator not found for device type: iPhone 11 and runtime: iOS 26.5"
+        whenever(simulatorProvider.createSimulatorClone(any(), any())).thenThrow(BaseSimulatorMissingException(message))
+        states["CLONE-2"] = DeviceState.FAILED
+        node.reconcile() // transient boot failure pauses spawns for 2 s
+        clock.now = clock.now.plusSeconds(2)
+
+        node.reconcile()
+
+        val draining = node.poolStatus()
+        assertEquals(PoolState.Draining, draining.state)
+        assertEquals(message, draining.lastError)
+
+        node.deleteReleaseDeviceForTests(dto.ref, "test")
+
+        val status = node.poolStatus()
+        assertEquals(PoolState.OnDemand, status.state)
+        assertEquals(message, status.lastError)
+    }
+
+    /** Enables the pool, raises clones up to the limit and marks the first [ready] of them booted. */
+    private fun warmUp(node: SimulatorsNode, ready: Int): PoolStatusDto {
+        node.enablePool(spec)
+        while (node.poolStatus().let { it.warming + it.ready } < node.poolStatus().limit) node.reconcile()
+        (1..ready).forEach { states["CLONE-$it"] = DeviceState.CREATED }
+        node.reconcile()
+        return node.poolStatus().also { assertEquals(ready, it.ready) }
+    }
+
+    private fun node(limit: Int = 2) = SimulatorsNode(
+        remote = remote,
+        publicHostName = "host",
+        simulatorLimit = limit,
+        concurrentBoots = 1,
+        wdaSimulatorBundles = mock(),
+        simulatorRepository = mock(),
+        simulatorRegistry = mock(),
+        simulatorProvider = simulatorProvider,
+        portAllocator = portAllocator,
+        publicPortPool = PublicPortPool(51800, 51899) { true },
+        simulatorFactory = simulatorFactory,
+        defaultLeaseTimeout = Duration.ofMinutes(60),
+        clock = clock,
+        relayFactory = { _, _, _ -> mock<TcpRelay>() }
+    ).also { nodes += it }
+
+    private fun simulatorModel(udid: String) = SimulatorModel(
+        dataPath = "/tmp/$udid/data",
+        logPath = "/tmp/$udid/logs",
+        udid = udid,
+        isAvailable = true,
+        deviceTypeIdentifier = "iPhone-11",
+        model = "iPhone 11",
+        osVersion = "26.5",
+        state = "Shutdown",
+        name = "iPhone 11"
+    )
+
+    private fun mockSimulator(udid: String, ref: DeviceRef, privatePorts: DeviceAllocatedPorts): ISimulator {
+        states[udid] = DeviceState.CREATING
+        return mock {
+            on { this.udid } doReturn udid
+            on { this.ref } doReturn ref
+            on { deviceState } doAnswer { states.getValue(udid) }
+            on { status() } doAnswer {
+                val state = states.getValue(udid)
+                SimulatorStatusDTO(state == DeviceState.CREATED, false, state.value, null)
+            }
+            on { deviceInfo } doReturn DeviceInfo(udid, "iPhone 11", "iOS 26.5", "iPhone 11")
+            on { wdaEndpoint } doReturn URI("http://host:${privatePorts.wdaPort}/")
+            on { calabashEndpoint } doReturn URI("http://host:${privatePorts.calabashPort}/")
+            on { calabashPort } doReturn privatePorts.calabashPort
+            on { mjpegServerPort } doReturn privatePorts.mjpegServerPort
+        }
+    }
+}

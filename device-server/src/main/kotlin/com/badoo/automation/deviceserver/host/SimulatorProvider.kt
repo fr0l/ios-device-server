@@ -59,6 +59,24 @@ class SimulatorProvider(
             return provideSimulatorByUdid(usedUdids = usedUdids, udid = desiredCaps.udid, simulators = simulatorRepository.listDevices().values.flatten())
         }
 
+        val baseSimulator = findBaseSimulator(desiredCaps)
+            // A laptop that never had this model and OS (or a new Xcode) gets its base simulator now
+            ?: createBaseSimulator(desiredCaps).also {
+                logger.info("Created base simulator ${it.udid} for ${it.deviceTypeIdentifier} and ${it.runtimeIdentifier}")
+            }
+
+        val clone = simulatorRepository.cloneSimulator(baseSimulator) ?: throw RuntimeException("Unable to clone base simulator: $baseSimulator")
+        simulatorRegistry.addClonedSimulator(clone)
+        return clone
+    }
+
+    /** Throws [BaseSimulatorMissingException] when no clone of [desiredCaps] could be raised; clones nothing. */
+    fun checkCloneable(desiredCaps: DesiredCapabilities) {
+        findBaseSimulator(desiredCaps)
+    }
+
+    /** The registered base simulator, or null when there is none and one may be created. */
+    private fun findBaseSimulator(desiredCaps: DesiredCapabilities): Simulator? {
         val (deviceType, runtime) = try {
             desiredCaps.toDeviceType(simulatorRepository) to desiredCaps.toRuntime(simulatorRepository)
         } catch (e: SimCtlException) {
@@ -66,16 +84,10 @@ class SimulatorProvider(
         } catch (e: RuntimeException) {
             throw BaseSimulatorMissingException(e.message ?: e.toString(), e)
         }
-        val baseSimulator: Simulator = registeredBaseSimulator(deviceType, runtime) ?: when {
-            createMissingBaseSimulators ->
-                // A laptop that never had this model and OS (or a new Xcode) gets its base simulator now
-                createBaseSimulator(desiredCaps).also { logger.info("Created base simulator ${it.udid} for $deviceType and $runtime") }
+        return registeredBaseSimulator(deviceType, runtime) ?: when {
+            createMissingBaseSimulators -> null
             else -> throw BaseSimulatorMissingException("Base simulator not found for device type: $deviceType and runtime: $runtime")
         }
-
-        val clone = simulatorRepository.cloneSimulator(baseSimulator) ?: throw RuntimeException("Unable to clone base simulator: $baseSimulator")
-        simulatorRegistry.addClonedSimulator(clone)
-        return clone
     }
 
     fun deleteSimulator(udid: UDID) {

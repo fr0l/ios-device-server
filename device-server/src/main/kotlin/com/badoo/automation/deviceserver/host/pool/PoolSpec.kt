@@ -14,7 +14,8 @@ data class PoolSpec(
     @JsonProperty("lease_timeout_minutes") val leaseTimeoutMinutes: Long? = null
 ) {
     fun matches(caps: DesiredCapabilities): Boolean =
-        caps.model == model &&
+        caps.udid == null &&
+            caps.model == model &&
             caps.osVersion == osVersion &&
             caps.requestedDeviceType == DeviceType.Simulator &&
             caps.isSimulatorClone

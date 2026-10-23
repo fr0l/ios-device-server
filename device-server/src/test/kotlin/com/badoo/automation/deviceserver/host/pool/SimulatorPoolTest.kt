@@ -62,8 +62,8 @@ class SimulatorPoolTest {
     private val clock = MutableClock()
     private val lifecycle = FakeLifecycle()
 
-    private fun pool(limit: Int = 10, overloaded: Boolean = false) =
-        SimulatorPool(spec, limit, lifecycle, clock) { overloaded }
+    private fun pool(limit: Int = 10, overloaded: Boolean = false, maxSpawnsPerRefill: Int = Int.MAX_VALUE) =
+        SimulatorPool(spec, limit, lifecycle, clock, maxSpawnsPerRefill) { overloaded }
 
     @Test
     fun refillSpawnsUpToLimitMinusLeased() {
@@ -74,6 +74,17 @@ class SimulatorPoolTest {
 
         assertEquals(7, lifecycle.spawned.size)
         assertEquals(7, pool.status(leased = 3).warming)
+    }
+
+    @Test
+    fun refillSpawnsAtMostMaxSpawnsPerRefill() {
+        val pool = pool(limit = 3, maxSpawnsPerRefill = 1)
+
+        pool.refill(leased = 0)
+        assertEquals(1, lifecycle.spawned.size)
+
+        repeat(5) { pool.refill(leased = 0) }
+        assertEquals(3, lifecycle.spawned.size)
     }
 
     @Test

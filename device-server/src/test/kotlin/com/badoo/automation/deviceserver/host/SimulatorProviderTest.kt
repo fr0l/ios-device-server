@@ -223,6 +223,39 @@ class SimulatorProviderTest {
         verify(repository, never()).cloneSimulator(any())
     }
 
+    @Test
+    fun checkCloneableAcceptsMissingBaseItWouldCreate() {
+        val iPhone11 = DeviceType("iPhone", "/iPhone 11.simdevicetype", "com.apple.CoreSimulator.SimDeviceType.iPhone-11", "iPhone12,1", "13.0", "iPhone 11")
+        val iOs = SimulatorRuntime("23F77", "IOS", "com.apple.platform.iphonesimulator", "com.apple.CoreSimulator.SimRuntime.iOS-26-5", "Ready", "26.5")
+        whenever(repository.listDeviceTypes()).doReturn(setOf(iPhone11))
+        whenever(repository.listRuntimes()).doReturn(setOf(iOs))
+
+        provider.checkCloneable(DesiredCapabilities(null, "iPhone 11", "iOS 26.5"))
+
+        verify(repository, never()).createSimulator(any<String>(), any<DeviceType>(), any<SimulatorRuntime>())
+        verify(repository, never()).cloneSimulator(any())
+    }
+
+    @Test
+    fun checkCloneableRejectsUnknownDeviceType() {
+        whenever(repository.listDeviceTypes()).doReturn(emptySet())
+
+        assertFailsWith<BaseSimulatorMissingException> {
+            provider.checkCloneable(DesiredCapabilities(null, "iPhone 11", "iOS 26.5"))
+        }
+    }
+
+    @Test(expected = BaseSimulatorMissingException::class)
+    fun checkCloneableRejectsMissingBaseOnCiHosts() {
+        val iPhone11 = DeviceType("iPhone", "/iPhone 11.simdevicetype", "com.apple.CoreSimulator.SimDeviceType.iPhone-11", "iPhone12,1", "13.0", "iPhone 11")
+        val iOs = SimulatorRuntime("23F77", "IOS", "com.apple.platform.iphonesimulator", "com.apple.CoreSimulator.SimRuntime.iOS-26-5", "Ready", "26.5")
+        whenever(repository.listDeviceTypes()).doReturn(setOf(iPhone11))
+        whenever(repository.listRuntimes()).doReturn(setOf(iOs))
+        val strict = SimulatorProvider(mock(), repository, registry, SimulatorTempFiles(tmp.newFolder("tmp-ci"), tmp.newFolder("var-tmp-ci")), createMissingBaseSimulators = false)
+
+        strict.checkCloneable(DesiredCapabilities(null, "iPhone 11", "iOS 26.5"))
+    }
+
     private fun simulator(udid: String, name: String) = Simulator(
         dataPath = "/data/$udid",
         logPath = "/logs/$udid",

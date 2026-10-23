@@ -1,0 +1,122 @@
+package com.badoo.automation.deviceserver.host.pool
+
+import com.badoo.automation.deviceserver.data.DesiredCapabilities
+import org.slf4j.LoggerFactory
+import java.time.Clock
+import java.time.Duration
+
+/**
+ * Pool mode of one simulators node: state machine, the hot pool and its self-disable on fatal errors.
+ * Not thread-safe, the caller holds the node lock; `leased` is always the node's current lease count.
+ */
+class PoolModeController(
+    private val limit: Int,
+    private val defaultLeaseTimeout: Duration,
+    private val lifecycle: CloneLifecycle,
+    private val clock: Clock
+) {
+    private val logger = LoggerFactory.getLogger(javaClass.simpleName)
+    private val stateMachine = PoolModeStateMachine()
+    private var pool: SimulatorPool? = null
+    // Drained pools whose warming clones are deleted once they finish booting.
+    private val retiredPools = mutableListOf<SimulatorPool>()
+    private var lastFatalError: String? = null
+
+    val state: PoolState get() = stateMachine.state
+
+    /** Timeout for leases created now; in [PoolState.EnablePending] it also cuts older on-demand leases short. */
+    val leaseTimeout: Duration
+        get() = stateMachine.spec?.leaseTimeoutMinutes?.let(Duration::ofMinutes) ?: defaultLeaseTimeout
+
+    /** Capabilities every pool clone is raised with. */
+    val cloneCaps: DesiredCapabilities get() = requireNotNull(stateMachine.spec).toDesiredCapabilities()
+
+    fun enable(spec: PoolSpec, leased: Int) {
+        stateMachine.enable(spec, leased)
+        lastFatalError = null
+        applyState()
+        refill(leased)
+    }
+
+    fun disable(leased: Int) {
+        stateMachine.disable(leased)
+        pool?.drain()
+        applyState()
+    }
+
+    /** A ready clone for a create in pool mode; throws when this create cannot be served now. */
+    fun take(caps: DesiredCapabilities): SpawnedSimulator {
+        val spec = stateMachine.spec
+        if (state != PoolState.Pool || spec == null) {
+            throw PoolNotReadyException("Pool is ${state.jsonName}; retry later")
+        }
+        if (!spec.matches(caps)) {
+            throw PoolSpecMismatchException(spec.mismatchMessage(caps))
+        }
+        return pool?.take() ?: throw PoolNotReadyException("No ready simulator in the pool yet; retry later")
+    }
+
+    /** A ready clone to reset a lease onto, or null when the caller must clone one itself. */
+    fun takeForReset(): SpawnedSimulator? = if (state == PoolState.Pool) pool?.take() else null
+
+    fun refill(leased: Int) {
+        if (state != PoolState.Pool) return
+        pool?.refill(occupied(leased))
+        disableOnFatalError(leased)
+    }
+
+    fun onLeasesChanged(leased: Int) {
+        stateMachine.onLeasesChanged(leased)
+        applyState()
+        refill(leased)
+    }
+
+    fun tick(leased: Int) {
+        retiredPools.removeAll { retired ->
+            retired.tick(0)
+            retired.status(0).warming == 0
+        }
+        pool?.tick(occupied(leased))
+        disableOnFatalError(leased)
+    }
+
+    fun status(leased: Int): PoolStatusDto {
+        val counts = pool?.status(leased)
+        return PoolStatusDto(
+            mode = if (state == PoolState.Pool || state == PoolState.Draining) "pool" else "on_demand",
+            state = state,
+            spec = stateMachine.spec,
+            limit = limit,
+            ready = counts?.ready ?: 0,
+            warming = counts?.warming ?: 0,
+            leased = leased,
+            failures = counts?.failures ?: 0,
+            degraded = counts?.degraded ?: false,
+            lastError = lastFatalError ?: counts?.lastError
+        )
+    }
+
+    private fun applyState() {
+        when (state) {
+            PoolState.Pool -> if (pool == null) {
+                pool = SimulatorPool(requireNotNull(stateMachine.spec), limit, lifecycle, clock, maxSpawnsPerRefill = 1)
+            }
+            PoolState.OnDemand -> pool?.let { drained ->
+                if (drained.status(0).warming > 0) retiredPools += drained
+                pool = null
+            }
+            PoolState.EnablePending, PoolState.Draining -> Unit
+        }
+    }
+
+    private fun disableOnFatalError(leased: Int) {
+        val error = pool?.fatalError ?: return
+        if (state != PoolState.Pool) return
+        logger.error("Pool disables itself: $error")
+        lastFatalError = error
+        disable(leased)
+    }
+
+    // Retired warming clones are still alive, so they hold slots of the new pool too.
+    private fun occupied(leased: Int): Int = leased + retiredPools.sumOf { it.status(0).warming }
+}

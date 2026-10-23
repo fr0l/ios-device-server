@@ -10,8 +10,15 @@ import com.badoo.automation.deviceserver.host.management.PortAllocator
 import com.badoo.automation.deviceserver.host.management.PublicPortPool
 import com.badoo.automation.deviceserver.host.management.errors.DeviceNotFoundException
 import com.badoo.automation.deviceserver.host.management.errors.OverCapacityException
+import com.badoo.automation.deviceserver.host.pool.BaseSimulatorMissingException
+import com.badoo.automation.deviceserver.host.pool.CloneLifecycle
 import com.badoo.automation.deviceserver.host.pool.LeaseExpiredException
 import com.badoo.automation.deviceserver.host.pool.LeaseTable
+import com.badoo.automation.deviceserver.host.pool.PoolModeController
+import com.badoo.automation.deviceserver.host.pool.PoolSpec
+import com.badoo.automation.deviceserver.host.pool.PoolSpecMismatchException
+import com.badoo.automation.deviceserver.host.pool.PoolState
+import com.badoo.automation.deviceserver.host.pool.PoolStatusDto
 import com.badoo.automation.deviceserver.host.pool.SimulatorLease
 import com.badoo.automation.deviceserver.host.pool.SpawnedSimulator
 import com.badoo.automation.deviceserver.host.pool.UnsupportedResetException
@@ -83,12 +90,54 @@ class SimulatorsNode(
         )
     )
 
-    // region: Simulator operations: Create, Delete
-    override fun createDeviceForTests(desiredCaps: DesiredCapabilities): DeviceDTO {
-        return createSimulatorForTests(desiredCaps, isSimulatorClone = desiredCaps.isSimulatorClone)
+    // Node lock: pool mode and the decisions of create, reset and post-release refill. Taken before leasesLock.
+    private val createSimulatorForTestsLock = ReentrantLock(true)
+
+    private val poolMode = PoolModeController(simulatorLimit, defaultLeaseTimeout, object : CloneLifecycle {
+        override fun spawn(spec: PoolSpec): SpawnedSimulator =
+            spawnSimulator(spec.toDesiredCapabilities(), isSimulatorClone = true)
+
+        override fun dispose(clone: SpawnedSimulator, reason: String) =
+            disposeSimulator(clone.simulator, isSimulatorClone = true, reason)
+    }, clock)
+
+    // region: Pool mode
+    fun enablePool(spec: PoolSpec): PoolStatusDto = createSimulatorForTestsLock.withLock {
+        try {
+            simulatorProvider.checkCloneable(spec.toDesiredCapabilities())
+        } catch (e: BaseSimulatorMissingException) {
+            throw PoolSpecMismatchException(e.message ?: e.toString())
+        }
+        poolMode.enable(spec, leases.size)
+        logger.info(logMarker, "Pool enabled for ${spec.model} / ${spec.os}, state ${poolMode.state}")
+        poolMode.status(leases.size)
     }
 
-    private val createSimulatorForTestsLock = ReentrantLock(true)
+    fun disablePool(): PoolStatusDto = createSimulatorForTestsLock.withLock {
+        poolMode.disable(leases.size)
+        logger.info(logMarker, "Pool disabled, state ${poolMode.state}")
+        poolMode.status(leases.size)
+    }
+
+    fun poolStatus(): PoolStatusDto = createSimulatorForTestsLock.withLock { poolMode.status(leases.size) }
+    // endregion
+
+    // region: Simulator operations: Create, Delete
+    override fun createDeviceForTests(desiredCaps: DesiredCapabilities): DeviceDTO {
+        createSimulatorForTestsLock.withLock {
+            if (poolMode.state == PoolState.OnDemand) {
+                return createSimulatorForTests(desiredCaps, isSimulatorClone = desiredCaps.isSimulatorClone)
+            }
+
+            val clone = poolMode.take(desiredCaps)
+            try {
+                // Pool caps, not the request's: a reset re-raises the clone the way the pool prepares them.
+                return leaseSimulator(poolMode.cloneCaps, clone, isSimulatorClone = true, poolMode.leaseTimeout)
+            } finally {
+                poolMode.refill(leases.size)
+            }
+        }
+    }
 
     private fun createSimulatorForTests(desiredCaps: DesiredCapabilities, isSimulatorClone: Boolean): DeviceDTO {
         createSimulatorForTestsLock.withLock {
@@ -101,32 +150,41 @@ class SimulatorsNode(
             logger.info(logMarker, "Will create simulator for desired capabilities: $desiredCaps . ${Thread.currentThread().threadId()}")
 
             val spawned = spawnSimulator(desiredCaps, isSimulatorClone)
-            val publicPorts = try {
-                publicPortPool.allocateDAP()
-            } catch (e: Exception) {
-                disposeSimulator(spawned.simulator, isSimulatorClone, "No public ports")
-                throw e
-            }
-
-            val host = remote.publicHostName
-            val lease = SimulatorLease(
-                newLeaseRef(host), desiredCaps, publicPorts, host, spawned.simulator, spawned.privatePorts,
-                clock.instant(), defaultLeaseTimeout, relayFactory = { listen, target -> relayFactory(listen, host, target) }
-            )
-            try {
-                lease.start()
-            } catch (e: Exception) {
-                lease.close()
-                publicPortPool.deallocateDAP(publicPorts)
-                disposeSimulator(spawned.simulator, isSimulatorClone, "Failed to start relays for ${lease.ref}")
-                throw e
-            }
-
-            leases.add(lease)
-            logLeaseEvent(lease, "lease_created")
-            logLeaseEvent(lease, "lease_attached")
-            return lease.toDto()
+            return leaseSimulator(desiredCaps, spawned, isSimulatorClone, defaultLeaseTimeout)
         }
+    }
+
+    private fun leaseSimulator(
+        caps: DesiredCapabilities,
+        spawned: SpawnedSimulator,
+        isSimulatorClone: Boolean,
+        timeout: Duration
+    ): DeviceDTO {
+        val publicPorts = try {
+            publicPortPool.allocateDAP()
+        } catch (e: Exception) {
+            disposeSimulator(spawned.simulator, isSimulatorClone, "No public ports")
+            throw e
+        }
+
+        val host = remote.publicHostName
+        val lease = SimulatorLease(
+            newLeaseRef(host), caps, publicPorts, host, spawned.simulator, spawned.privatePorts,
+            clock.instant(), timeout, relayFactory = { listen, target -> relayFactory(listen, host, target) }
+        )
+        try {
+            lease.start()
+        } catch (e: Exception) {
+            lease.close()
+            publicPortPool.deallocateDAP(publicPorts)
+            disposeSimulator(spawned.simulator, isSimulatorClone, "Failed to start relays for ${lease.ref}")
+            throw e
+        }
+
+        leases.add(lease)
+        logLeaseEvent(lease, "lease_created")
+        logLeaseEvent(lease, "lease_attached")
+        return lease.toDto()
     }
 
     /** Swaps the lease's clone for a fresh one; ref, public endpoints and expiry stay the same. */
@@ -139,22 +197,26 @@ class SimulatorsNode(
         // Held through the spawn as in create: deleteOrphanClones takes a clone missing from createdSimulators
         // for an orphan. No capacity check: the old clone moves to disposing, so the extra one is transient.
         createSimulatorForTestsLock.withLock {
-            val spawned = spawnSimulator(lease.userCaps, isSimulatorClone = true)
-            val previous = try {
-                synchronized(leasesLock) {
-                    leases.get(ref) // a released or expired lease is terminal and must not get a new simulator
-                    lease.swap(spawned.simulator, spawned.privatePorts)
+            try {
+                val spawned = poolMode.takeForReset() ?: spawnSimulator(lease.userCaps, isSimulatorClone = true)
+                val previous = try {
+                    synchronized(leasesLock) {
+                        leases.get(ref) // a released or expired lease is terminal and must not get a new simulator
+                        lease.swap(spawned.simulator, spawned.privatePorts)
+                    }
+                } catch (e: Exception) {
+                    disposeSimulator(spawned.simulator, isSimulatorClone = true, "Lease $ref ended during reset")
+                    throw e
                 }
-            } catch (e: DeviceNotFoundException) {
-                disposeSimulator(spawned.simulator, isSimulatorClone = true, "Lease $ref ended during reset")
-                throw e
+                disposeSimulator(previous, isSimulatorClone = true, "Reset of lease $ref")
+                logger.info(
+                    simulatorMarker(ref, spawned.simulator.udid, mapOf("lease_event" to "lease_reset", "old_udid" to previous.udid)),
+                    "Lease $ref lease_reset, simulator ${previous.udid} replaced by ${spawned.simulator.udid}"
+                )
+                return lease.toDto()
+            } finally {
+                poolMode.refill(leases.size)
             }
-            disposeSimulator(previous, isSimulatorClone = true, "Reset of lease $ref")
-            logger.info(
-                simulatorMarker(ref, spawned.simulator.udid, mapOf("lease_event" to "lease_reset", "old_udid" to previous.udid)),
-                "Lease $ref lease_reset, simulator ${previous.udid} replaced by ${spawned.simulator.udid}"
-            )
-            return lease.toDto()
         }
     }
 
@@ -242,6 +304,8 @@ class SimulatorsNode(
         }
         publicPortPool.deallocateDAP(lease.publicPorts)
         disposeSimulator(lease.simulator, lease.userCaps.isSimulatorClone, "$reason ${lease.ref}")
+        // After the dispose is scheduled, so the replacement clone does not wait for the old one's delete.
+        createSimulatorForTestsLock.withLock { poolMode.onLeasesChanged(leases.size) }
     }
 
     /**
@@ -358,14 +422,31 @@ class SimulatorsNode(
     private var leaseReaper: ScheduledFuture<*>? = null
 
     internal fun reconcile() {
+        val now = clock.instant()
+        // While enable waits, on-demand leases older than the pool's lease timeout are cut short.
+        val pendingTimeout = createSimulatorForTestsLock.withLock {
+            poolMode.leaseTimeout.takeIf { poolMode.state == PoolState.EnablePending }
+        }
+        val due = leases.all().mapNotNull { lease ->
+            when {
+                lease.isExpired(now) -> lease to null
+                pendingTimeout != null && !now.isBefore(lease.createdAt.plus(pendingTimeout)) -> lease to pendingTimeout
+                else -> null
+            }
+        }
         // Per lease: a throwing task would stop the periodic expiry and skip the other leases.
-        leases.expired(clock.instant()).forEach { expired ->
+        due.forEach { (expired, timeout) ->
             try {
-                synchronized(leasesLock) { leases.expire(expired.ref) }
+                synchronized(leasesLock) { leases.expire(expired.ref, timeout) }
                     ?.let { releaseLease(it, "lease_expired", "Lease expired") }
             } catch (e: Exception) {
                 logger.error(logMarker, "Failed to expire simulator lease ${expired.ref}", e)
             }
+        }
+        try {
+            createSimulatorForTestsLock.withLock { poolMode.tick(leases.size) }
+        } catch (e: Exception) {
+            logger.error(logMarker, "Failed to reconcile the simulator pool", e)
         }
     }
 
@@ -391,6 +472,12 @@ class SimulatorsNode(
         orphanClonesCleaner?.cancel(false)
         leaseReaper?.cancel(false)
         logger.info(logMarker, "Finalising simulator pool for ${remote.hostName}")
+        createSimulatorForTestsLock.withLock {
+            // Releases below must not raise replacement clones.
+            if (poolMode.state == PoolState.Pool || poolMode.state == PoolState.EnablePending) {
+                poolMode.disable(leases.size)
+            }
+        }
 
         leases.all().parallelStream().forEach { lease ->
             removeLease(lease.ref)?.let { releaseLease(it, "lease_released", "Finalising pool for ${remote.hostName}") }

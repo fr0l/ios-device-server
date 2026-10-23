@@ -36,6 +36,10 @@ class PoolSpecTest {
     }
 
     @Test
+    fun rejectsUdidPinnedRequest() =
+        assertFalse(spec.matches(DesiredCapabilities("A1B2C3D4-0000-0000-0000-000000000000", "iPhone 11", "iOS 26.5")))
+
+    @Test
     fun rejectsBaseSimulatorRequest() = assertFalse(spec.matches(caps(clone = false)))
 
     @Test

@@ -44,12 +44,4 @@ class PoolModeStateMachine {
         state = PoolState.OnDemand
         spec = null
     }
-
-    private val PoolState.jsonName: String
-        get() = when (this) {
-            PoolState.OnDemand -> "on_demand"
-            PoolState.EnablePending -> "enable_pending"
-            PoolState.Pool -> "pool"
-            PoolState.Draining -> "draining"
-        }
 }

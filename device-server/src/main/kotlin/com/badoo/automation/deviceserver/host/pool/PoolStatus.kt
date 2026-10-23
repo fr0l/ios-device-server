@@ -9,6 +9,14 @@ enum class PoolState {
     @JsonProperty("draining") Draining
 }
 
+internal val PoolState.jsonName: String
+    get() = when (this) {
+        PoolState.OnDemand -> "on_demand"
+        PoolState.EnablePending -> "enable_pending"
+        PoolState.Pool -> "pool"
+        PoolState.Draining -> "draining"
+    }
+
 data class PoolStatusDto(
     /** `"pool"` for [PoolState.Pool] and [PoolState.Draining], else `"on_demand"`. */
     val mode: String,

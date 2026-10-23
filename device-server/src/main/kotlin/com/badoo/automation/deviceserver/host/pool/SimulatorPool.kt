@@ -29,6 +29,7 @@ class SimulatorPool(
     private val limit: Int,
     private val lifecycle: CloneLifecycle,
     private val clock: Clock,
+    private val maxSpawnsPerRefill: Int = Int.MAX_VALUE,
     private val isHostOverloaded: () -> Boolean = ::loadAverageAboveCpuCount
 ) {
     private val logger = LoggerFactory.getLogger(javaClass.simpleName)
@@ -46,7 +47,7 @@ class SimulatorPool(
     fun refill(leased: Int) {
         if (draining || fatalError != null || clock.instant() < nextSpawnAllowedAt) return
 
-        repeat(maxOf(0, limit - (ready.size + warming.size + leased))) {
+        repeat(minOf(maxSpawnsPerRefill, limit - (ready.size + warming.size + leased))) {
             try {
                 warming.add(lifecycle.spawn(spec))
             } catch (e: BaseSimulatorMissingException) {
