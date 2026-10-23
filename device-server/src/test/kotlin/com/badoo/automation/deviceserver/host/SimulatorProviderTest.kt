@@ -12,6 +12,7 @@ import com.badoo.automation.deviceserver.simctl.models.Simulator
 import com.badoo.automation.deviceserver.simctl.models.SimulatorRuntime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -27,6 +28,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import java.io.File
 import java.nio.file.Files
+import kotlin.test.assertFailsWith
 
 class SimulatorProviderTest {
     @get:Rule
@@ -118,9 +120,19 @@ class SimulatorProviderTest {
         provider.createSimulatorClone(DesiredCapabilities(null, "iPhone 17", "iOS 26.5"), emptySet())
     }
 
-    @Test(expected = BaseSimulatorMissingException::class)
+    @Test
     fun cloneWithUnknownDeviceTypeThrowsBaseSimulatorMissing() {
         whenever(repository.listDeviceTypes()).doReturn(emptySet())
+
+        val error = assertFailsWith<BaseSimulatorMissingException> {
+            provider.createSimulatorClone(DesiredCapabilities(null, "iPhone 11", "iOS 26.5"), emptySet())
+        }
+        assertNotNull(error.cause)
+    }
+
+    @Test(expected = SimCtlException::class)
+    fun simctlFailureWhileResolvingDeviceTypeIsNotBaseSimulatorMissing() {
+        whenever(repository.listDeviceTypes()).thenThrow(SimCtlException("simctl list devicetypes failed"))
 
         provider.createSimulatorClone(DesiredCapabilities(null, "iPhone 11", "iOS 26.5"), emptySet())
     }

@@ -6,6 +6,7 @@ import com.badoo.automation.deviceserver.data.UDID
 import com.badoo.automation.deviceserver.host.pool.BaseSimulatorMissingException
 import com.badoo.automation.deviceserver.repository.SimulatorRegistry
 import com.badoo.automation.deviceserver.repository.SimulatorRepository
+import com.badoo.automation.deviceserver.simctl.SimCtlException
 import com.badoo.automation.deviceserver.simctl.SimulatorTempFiles
 import com.badoo.automation.deviceserver.simctl.models.DeviceType
 import com.badoo.automation.deviceserver.simctl.models.Simulator
@@ -60,8 +61,10 @@ class SimulatorProvider(
 
         val (deviceType, runtime) = try {
             desiredCaps.toDeviceType(simulatorRepository) to desiredCaps.toRuntime(simulatorRepository)
+        } catch (e: SimCtlException) {
+            throw e // simctl itself failed: transient, not a missing base
         } catch (e: RuntimeException) {
-            throw BaseSimulatorMissingException(e.message ?: e.toString())
+            throw BaseSimulatorMissingException(e.message ?: e.toString(), e)
         }
         val baseSimulator: Simulator = registeredBaseSimulator(deviceType, runtime) ?: when {
             createMissingBaseSimulators ->
