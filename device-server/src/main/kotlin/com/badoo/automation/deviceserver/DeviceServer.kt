@@ -1,6 +1,7 @@
 package com.badoo.automation.deviceserver
 
 import com.badoo.automation.deviceserver.controllers.DevicesController
+import com.badoo.automation.deviceserver.controllers.PoolController
 import com.badoo.automation.deviceserver.controllers.SpeedTest
 import com.badoo.automation.deviceserver.controllers.speedTest
 import com.badoo.automation.deviceserver.controllers.StatusController
@@ -15,11 +16,6 @@ import com.badoo.automation.deviceserver.host.management.errors.DeviceCreationEx
 import com.badoo.automation.deviceserver.host.management.errors.DeviceNotFoundException
 import com.badoo.automation.deviceserver.host.management.errors.NoAliveNodesException
 import com.badoo.automation.deviceserver.host.management.errors.OverCapacityException
-import com.badoo.automation.deviceserver.host.pool.LeaseExpiredException
-import com.badoo.automation.deviceserver.host.pool.PoolNotReadyException
-import com.badoo.automation.deviceserver.host.pool.PoolSpecMismatchException
-import com.badoo.automation.deviceserver.host.pool.PoolStateConflictException
-import com.badoo.automation.deviceserver.host.pool.UnsupportedResetException
 import com.badoo.automation.deviceserver.util.NetworkUtils
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.SerializationFeature
@@ -100,6 +96,7 @@ fun Application.module() {
     deviceManager.setup()
     val devicesController = DevicesController(deviceManager)
     val statusController = StatusController(deviceManager)
+    val poolController = PoolController(deviceManager)
     val hostProbes = HostProbes(
         config = config.health,
         volumes = mapOf(
@@ -181,6 +178,8 @@ fun Application.module() {
             }
             speedTest(speedTest)
         }
+
+        poolRoutes(poolController)
 
         route("devices") {
             get {
@@ -477,49 +476,7 @@ fun Application.module() {
     }
 
     logger.info("Server: Installing status pages...")
-    install(StatusPages) {
-        status(HttpStatusCode.NotFound) { call: ApplicationCall, status: HttpStatusCode ->
-            val error = ErrorDto("RouteNotFound", call.request.uri, emptyList())
-            call.respond(status, hashMapOf("error" to error))
-        }
-
-        exception<Throwable> { call: ApplicationCall, cause: Throwable ->
-            val statusCode = when (cause) {
-                is LeaseExpiredException -> HttpStatusCode.Gone
-                is PoolSpecMismatchException, is UnsupportedResetException -> HttpStatusCode.BadRequest
-                is PoolStateConflictException -> HttpStatusCode.Conflict
-                is PoolNotReadyException -> HttpStatusCode.ServiceUnavailable
-                is IllegalArgumentException -> HttpStatusCode(422, "Unprocessable Entity")
-                is IllegalStateException -> HttpStatusCode.Conflict
-                is DeviceNotFoundException -> HttpStatusCode.NotFound
-                is FileNotFoundException -> HttpStatusCode.NotFound
-                is NoAliveNodesException -> HttpStatusCode.TooManyRequests
-                is OverCapacityException -> HttpStatusCode.TooManyRequests
-                is DeviceCreationException -> HttpStatusCode.ServiceUnavailable
-                else -> HttpStatusCode.InternalServerError
-            }
-            val path = call.request.path()
-            val marker = MapEntriesAppendingMarker(
-                mapOf(
-                    "http_api" to path, "exception_class" to cause.javaClass.canonicalName
-                )
-            )
-
-            if (cause !is OverCapacityException && cause !is FileNotFoundException) {
-                logger.error(marker, "HTTP_API: $path | Error: ${cause.message}", cause)
-            }
-
-            if (cause is PoolNotReadyException) {
-                call.response.header(HttpHeaders.RetryAfter, "10")
-            }
-
-            call.respond(
-                statusCode, hashMapOf(
-                    "error" to cause.toDto()
-                )
-            )
-        }
-    }
+    installStatusPages()
 
     logger.info("Server: Installation complete. Should be available at ${NetworkUtils.getAddresses()}")
 }

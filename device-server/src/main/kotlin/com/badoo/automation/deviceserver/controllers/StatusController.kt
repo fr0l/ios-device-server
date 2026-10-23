@@ -11,7 +11,7 @@ class StatusController(private val deviceManager: DeviceManager) {
                 "</pre>Minimal /status, but /quitquitquit works<pre>\n" + SpeedTest.DESCRIPTION + "\n</pre></body></html>\n"
     }
 
-    fun getServerStatus(serverStartTime: Long): Map<String, Any> {
+    fun getServerStatus(serverStartTime: Long): Map<String, Any?> {
         val requestStartTime = System.nanoTime()
         val status = deviceManager.getStatus()
         val uptime = TimeUnit.MINUTES.convert(System.nanoTime() - serverStartTime, TimeUnit.NANOSECONDS)
@@ -20,6 +20,7 @@ class StatusController(private val deviceManager: DeviceManager) {
             "status" to "ok",
             "uptime" to "$uptime minutes",
             "deviceManager" to status,
+            "pool" to deviceManager.poolStatus(),
             "elapsedTimeSeconds" to TimeUnit.SECONDS.convert(System.nanoTime() - requestStartTime, TimeUnit.NANOSECONDS)
         )
     }

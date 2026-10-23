@@ -5,7 +5,7 @@
     "timeouts": {
       "type": "object",
       "properties": {
-        "device": { "type": ["integer", "null"] }
+        "device": { "description": "Simulator lease timeout in seconds; absent or <= 0 means 3600.", "type": ["integer", "null"] }
       }
     },
     "ci": { "description": "Set by the CI deployment: base simulators must exist, and with no devices.configured every attached device is used. Off (laptops): missing base simulators are created, only configured devices are used.", "type": "boolean" },

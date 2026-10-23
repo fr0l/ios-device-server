@@ -13,6 +13,9 @@ import com.badoo.automation.deviceserver.host.SimulatorsNode
 import com.badoo.automation.deviceserver.host.management.errors.DeviceNotFoundException
 import com.badoo.automation.deviceserver.host.management.errors.NoAliveNodesException
 import com.badoo.automation.deviceserver.host.pool.LeaseExpiredException
+import com.badoo.automation.deviceserver.host.pool.PoolSpec
+import com.badoo.automation.deviceserver.host.pool.PoolStateConflictException
+import com.badoo.automation.deviceserver.host.pool.PoolStatusDto
 import com.badoo.automation.deviceserver.host.pool.UnsupportedResetException
 import com.badoo.automation.deviceserver.ios.ActiveDevices
 import com.badoo.automation.deviceserver.util.deleteRecursivelyIfExist
@@ -64,6 +67,16 @@ class DeviceManager(
     /** Simulators currently allocated to sessions, and the configured limit. */
     fun simulatorUsage(): Pair<Int, Int> =
         nodes.filterIsInstance<SimulatorsNode>().sumOf { it.list().size } to (config.simulators?.simulatorLimit ?: 0)
+
+    fun enablePool(spec: PoolSpec): PoolStatusDto = simulatorsNode().enablePool(spec)
+
+    fun disablePool(): PoolStatusDto = simulatorsNode().disablePool()
+
+    fun poolStatus(): PoolStatusDto? = nodes.filterIsInstance<SimulatorsNode>().singleOrNull()?.poolStatus()
+
+    private fun simulatorsNode(): SimulatorsNode =
+        nodes.filterIsInstance<SimulatorsNode>().singleOrNull()
+            ?: throw PoolStateConflictException("Simulators are not enabled on this server.")
 
     fun getStatus(): Map<String, Any> {
         val aliveNodesInfo: List<Pair<String, NodeInfo>> = if (nodes.isEmpty()) {

@@ -521,11 +521,18 @@ class SimulatorsNode(
     }
 
     override fun capacityRemaining(desiredCaps: DesiredCapabilities): Float {
+        val pool = poolStatus()
+        if (pool.state == PoolState.Pool) return pool.ready * 1F / simulatorLimit
         return (simulatorLimit - liveSimulatorsCount()) * 1F / simulatorLimit
     }
 
     override fun totalCapacity(desiredCaps: DesiredCapabilities): Int {
-        return if (supports(desiredCaps)) simulatorLimit else 0
+        val pool = poolStatus()
+        return when (pool.state) {
+            PoolState.Pool -> if (pool.spec?.matches(desiredCaps) == true) simulatorLimit else 0
+            PoolState.EnablePending, PoolState.Draining -> 0
+            PoolState.OnDemand -> if (supports(desiredCaps)) simulatorLimit else 0
+        }
     }
     // endregion
 
