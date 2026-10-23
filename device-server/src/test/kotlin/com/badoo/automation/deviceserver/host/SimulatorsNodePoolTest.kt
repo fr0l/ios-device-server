@@ -334,6 +334,71 @@ class SimulatorsNodePoolTest {
         assertEquals(message, status.lastError)
     }
 
+    @Test
+    fun capacityInPoolStateFollowsSpecAndReadyClones() {
+        val node = node(limit = 4)
+        warmUp(node, ready = 1)
+        val other = DesiredCapabilities(null, "iPhone 12", "iOS 26.5", isSimulatorClone = true)
+
+        assertEquals(4, node.totalCapacity(caps))
+        assertEquals(0.25F, node.capacityRemaining(caps))
+        assertEquals(0, node.totalCapacity(other))
+    }
+
+    @Test
+    fun totalCapacityIsZeroWhileEnablePending() {
+        val pending = node()
+        pending.createDeviceForTests(caps)
+        pending.enablePool(spec)
+        assertEquals(PoolState.EnablePending, pending.poolStatus().state)
+        assertEquals(0, pending.totalCapacity(caps))
+    }
+
+    @Test
+    fun totalCapacityIsZeroWhileDraining() {
+        val node = node()
+        warmUp(node, ready = 1)
+        node.createDeviceForTests(caps)
+        node.disablePool()
+
+        assertEquals(PoolState.Draining, node.poolStatus().state)
+        assertEquals(0, node.totalCapacity(caps))
+    }
+
+    @Test
+    fun totalCapacityOnDemandIsLimit() {
+        val node = node(limit = 3)
+
+        assertEquals(3, node.totalCapacity(caps))
+        assertEquals(3, node.totalCapacity(DesiredCapabilities(null, "iPhone 12", "iOS 26.5")))
+    }
+
+    @Test
+    fun statusAndCapacityDoNotWaitForTheNodeLock() {
+        val node = node(limit = 2)
+        val spawning = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        whenever(simulatorProvider.createSimulatorClone(any(), any())) doAnswer {
+            spawning.countDown()
+            release.await()
+            simulatorModel("CLONE-${udidCounter.incrementAndGet()}")
+        }
+        val enabling = Thread { node.enablePool(spec) }.apply { start() }
+        try {
+            assertTrue(spawning.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            val reads = java.util.concurrent.Executors.newSingleThreadExecutor()
+            try {
+                val result = reads.submit<Int> { node.poolStatus().limit + node.totalCapacity(caps) }
+                assertEquals(4, result.get(2, java.util.concurrent.TimeUnit.SECONDS))
+            } finally {
+                reads.shutdownNow()
+            }
+        } finally {
+            release.countDown()
+            enabling.join(2000)
+        }
+    }
+
     private fun awaitSpawned(count: Int) {
         val deadline = System.nanoTime() + Duration.ofSeconds(2).toNanos()
         while (udidCounter.get() < count && System.nanoTime() < deadline) Thread.sleep(5)

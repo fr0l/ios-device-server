@@ -95,6 +95,17 @@ class SimulatorsNode(
     // Node lock: pool mode and the decisions of create, reset and post-release refill. Taken before leasesLock.
     private val createSimulatorForTestsLock = ReentrantLock(true)
 
+    // Read without the node lock (it is held across simctl calls); refreshed when a lock hold ends.
+    @Volatile private var poolSnapshot: PoolStatusDto
+
+    private inline fun <T> underNodeLock(block: () -> T): T = createSimulatorForTestsLock.withLock {
+        try {
+            block()
+        } finally {
+            poolSnapshot = poolMode.status(leases.size)
+        }
+    }
+
     private val poolMode = PoolModeController(simulatorLimit, defaultLeaseTimeout, object : CloneLifecycle {
         override fun spawn(spec: PoolSpec): SpawnedSimulator =
             spawnSimulator(spec.toDesiredCapabilities(), isSimulatorClone = true)
@@ -103,8 +114,12 @@ class SimulatorsNode(
             disposeSimulator(clone.simulator, isSimulatorClone = true, reason)
     }, clock)
 
+    init {
+        poolSnapshot = poolMode.status(0)
+    }
+
     // region: Pool mode
-    fun enablePool(spec: PoolSpec): PoolStatusDto = createSimulatorForTestsLock.withLock {
+    fun enablePool(spec: PoolSpec): PoolStatusDto = underNodeLock {
         poolMode.checkCanEnable() // 409 before any simctl call
         try {
             simulatorProvider.checkCloneable(spec.toDesiredCapabilities())
@@ -116,18 +131,18 @@ class SimulatorsNode(
         poolMode.status(leases.size)
     }
 
-    fun disablePool(): PoolStatusDto = createSimulatorForTestsLock.withLock {
+    fun disablePool(): PoolStatusDto = underNodeLock {
         poolMode.disable(leases.size)
         logger.info(logMarker, "Pool disabled, state ${poolMode.state}")
         poolMode.status(leases.size)
     }
 
-    fun poolStatus(): PoolStatusDto = createSimulatorForTestsLock.withLock { poolMode.status(leases.size) }
+    fun poolStatus(): PoolStatusDto = poolSnapshot
     // endregion
 
     // region: Simulator operations: Create, Delete
     override fun createDeviceForTests(desiredCaps: DesiredCapabilities): DeviceDTO {
-        createSimulatorForTestsLock.withLock {
+        underNodeLock {
             if (poolMode.state == PoolState.OnDemand) {
                 return createSimulatorForTests(desiredCaps, isSimulatorClone = desiredCaps.isSimulatorClone)
             }
@@ -140,7 +155,7 @@ class SimulatorsNode(
     }
 
     private fun createSimulatorForTests(desiredCaps: DesiredCapabilities, isSimulatorClone: Boolean): DeviceDTO {
-        createSimulatorForTestsLock.withLock {
+        underNodeLock {
             if (liveSimulatorsCount() >= simulatorLimit) {
                 val message = "$this was asked for a newSimulator, but is already at capacity $simulatorLimit"
                 logger.error(logMarker, message)
@@ -196,7 +211,7 @@ class SimulatorsNode(
 
         // Held through the spawn as in create: deleteOrphanClones takes a clone missing from createdSimulators
         // for an orphan. No capacity check: the old clone moves to disposing, so the extra one is transient.
-        createSimulatorForTestsLock.withLock {
+        underNodeLock {
             try {
                 val spawned = poolMode.takeForReset() ?: spawnSimulator(lease.userCaps, isSimulatorClone = true)
                 val previous = try {
@@ -305,7 +320,7 @@ class SimulatorsNode(
         publicPortPool.deallocateDAP(lease.publicPorts)
         disposeSimulator(lease.simulator, lease.userCaps.isSimulatorClone, "$reason ${lease.ref}")
         if (poolMode.state != PoolState.OnDemand) {
-            createSimulatorForTestsLock.withLock { poolMode.onLeasesChanged(leases.size) }
+            underNodeLock { poolMode.onLeasesChanged(leases.size) }
             // After the dispose is scheduled, so the replacement clone does not wait for the old one's delete.
             refillPoolAsync()
         }
@@ -316,7 +331,7 @@ class SimulatorsNode(
         try {
             poolRefillExecutorService.execute {
                 try {
-                    createSimulatorForTestsLock.withLock { poolMode.refill(leases.size) }
+                    underNodeLock { poolMode.refill(leases.size) }
                 } catch (e: Exception) {
                     logger.error(logMarker, "Failed to refill the simulator pool", e)
                 }
@@ -345,7 +360,7 @@ class SimulatorsNode(
                 // A clone that failed to delete is left to the orphan clones cleanup, not kept holding a slot.
                 logger.error(simulatorMarker(id, simulator.udid), "Failed to dispose simulator $id: $reason", e)
             } finally {
-                createSimulatorForTestsLock.withLock {
+                underNodeLock {
                     createdSimulators.remove(id)
                     disposing.remove(id)
                 }
@@ -442,7 +457,7 @@ class SimulatorsNode(
     internal fun reconcile() {
         val now = clock.instant()
         // While enable waits, on-demand leases older than the pool's lease timeout are cut short.
-        val pendingTimeout = createSimulatorForTestsLock.withLock {
+        val pendingTimeout = underNodeLock {
             poolMode.leaseTimeout.takeIf { poolMode.state == PoolState.EnablePending }
         }
         val due = leases.all().mapNotNull { lease ->
@@ -462,7 +477,7 @@ class SimulatorsNode(
             }
         }
         try {
-            createSimulatorForTestsLock.withLock { poolMode.tick(leases.size) }
+            underNodeLock { poolMode.tick(leases.size) }
         } catch (e: Exception) {
             logger.error(logMarker, "Failed to reconcile the simulator pool", e)
         }
@@ -472,7 +487,7 @@ class SimulatorsNode(
         // A throwing task would silently stop the periodic cleanup.
         try {
             val deleted = simulatorProvider.deleteOrphanClones {
-                createSimulatorForTestsLock.withLock { createdSimulators.values.map { it.udid }.toSet() }
+                underNodeLock { createdSimulators.values.map { it.udid }.toSet() }
             }
             if (deleted.isNotEmpty()) {
                 logger.info(logMarker, "Deleted ${deleted.size} orphan simulator clones: $deleted")
@@ -490,7 +505,7 @@ class SimulatorsNode(
         orphanClonesCleaner?.cancel(false)
         leaseReaper?.cancel(false)
         logger.info(logMarker, "Finalising simulator pool for ${remote.hostName}")
-        createSimulatorForTestsLock.withLock {
+        underNodeLock {
             // Releases below must not raise replacement clones.
             if (poolMode.state == PoolState.Pool || poolMode.state == PoolState.EnablePending) {
                 poolMode.disable(leases.size)

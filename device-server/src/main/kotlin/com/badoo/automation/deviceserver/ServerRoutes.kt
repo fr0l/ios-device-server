@@ -1,5 +1,6 @@
 package com.badoo.automation.deviceserver
 
+import com.badoo.automation.deviceserver.controllers.DevicesController
 import com.badoo.automation.deviceserver.controllers.PoolController
 import com.badoo.automation.deviceserver.data.ErrorDto
 import com.badoo.automation.deviceserver.data.toDto
@@ -24,7 +25,7 @@ import net.logstash.logback.marker.MapEntriesAppendingMarker
 import org.slf4j.LoggerFactory
 import java.io.FileNotFoundException
 
-private val logger = LoggerFactory.getLogger("DeviceServer")
+private val logger = LoggerFactory.getLogger(DevicesController::class.java.simpleName)
 
 internal fun Application.installStatusPages() {
     install(StatusPages) {
