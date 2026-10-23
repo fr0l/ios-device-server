@@ -73,6 +73,8 @@ class SimulatorsNode(
 ) : IDeviceNode {
     private val simulatorsBootExecutorService: ExecutorService = Executors.newFixedThreadPool(simulatorLimit)
     private val simulatorsDisposeExecutorService: ExecutorService = Executors.newVirtualThreadPerTaskExecutor()
+    // Refills after release/reset, so their requests never wait for a simctl clone.
+    private val poolRefillExecutorService: ExecutorService = Executors.newSingleThreadExecutor()
     private val prepareTasks = ConcurrentHashMap<String, Future<*>>()
 
     // Keyed by internal simulator id; holds every live simulator, including ones being disposed.
@@ -103,6 +105,7 @@ class SimulatorsNode(
 
     // region: Pool mode
     fun enablePool(spec: PoolSpec): PoolStatusDto = createSimulatorForTestsLock.withLock {
+        poolMode.checkCanEnable() // 409 before any simctl call
         try {
             simulatorProvider.checkCloneable(spec.toDesiredCapabilities())
         } catch (e: BaseSimulatorMissingException) {
@@ -129,13 +132,10 @@ class SimulatorsNode(
                 return createSimulatorForTests(desiredCaps, isSimulatorClone = desiredCaps.isSimulatorClone)
             }
 
+            // No refill here: hand-out stays instant, the reconcile tick raises the replacement.
             val clone = poolMode.take(desiredCaps)
-            try {
-                // Pool caps, not the request's: a reset re-raises the clone the way the pool prepares them.
-                return leaseSimulator(poolMode.cloneCaps, clone, isSimulatorClone = true, poolMode.leaseTimeout)
-            } finally {
-                poolMode.refill(leases.size)
-            }
+            // Pool caps, not the request's: a reset re-raises the clone the way the pool prepares them.
+            return leaseSimulator(poolMode.cloneCaps, clone, isSimulatorClone = true, poolMode.leaseTimeout)
         }
     }
 
@@ -215,7 +215,7 @@ class SimulatorsNode(
                 )
                 return lease.toDto()
             } finally {
-                poolMode.refill(leases.size)
+                refillPoolAsync()
             }
         }
     }
@@ -304,8 +304,26 @@ class SimulatorsNode(
         }
         publicPortPool.deallocateDAP(lease.publicPorts)
         disposeSimulator(lease.simulator, lease.userCaps.isSimulatorClone, "$reason ${lease.ref}")
-        // After the dispose is scheduled, so the replacement clone does not wait for the old one's delete.
-        createSimulatorForTestsLock.withLock { poolMode.onLeasesChanged(leases.size) }
+        if (poolMode.state != PoolState.OnDemand) {
+            createSimulatorForTestsLock.withLock { poolMode.onLeasesChanged(leases.size) }
+            // After the dispose is scheduled, so the replacement clone does not wait for the old one's delete.
+            refillPoolAsync()
+        }
+    }
+
+    private fun refillPoolAsync() {
+        if (poolMode.state != PoolState.Pool) return
+        try {
+            poolRefillExecutorService.execute {
+                try {
+                    createSimulatorForTestsLock.withLock { poolMode.refill(leases.size) }
+                } catch (e: Exception) {
+                    logger.error(logMarker, "Failed to refill the simulator pool", e)
+                }
+            }
+        } catch (e: RejectedExecutionException) {
+            logger.debug(logMarker, "Node is disposed; the pool is not refilled")
+        }
     }
 
     /**
@@ -482,6 +500,7 @@ class SimulatorsNode(
         leases.all().parallelStream().forEach { lease ->
             removeLease(lease.ref)?.let { releaseLease(it, "lease_released", "Finalising pool for ${remote.hostName}") }
         }
+        poolRefillExecutorService.shutdown()
         simulatorsDisposeExecutorService.shutdown()
         try {
             if (!simulatorsDisposeExecutorService.awaitTermination(5, TimeUnit.MINUTES)) {

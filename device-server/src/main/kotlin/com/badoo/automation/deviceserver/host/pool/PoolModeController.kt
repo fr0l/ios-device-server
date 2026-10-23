@@ -31,6 +31,9 @@ class PoolModeController(
     /** Capabilities every pool clone is raised with. */
     val cloneCaps: DesiredCapabilities get() = requireNotNull(stateMachine.spec).toDesiredCapabilities()
 
+    /** Throws [PoolStateConflictException] unless the pool can be enabled now. */
+    fun checkCanEnable() = stateMachine.checkCanEnable()
+
     fun enable(spec: PoolSpec, leased: Int) {
         stateMachine.enable(spec, leased)
         lastFatalError = null
@@ -65,13 +68,15 @@ class PoolModeController(
         disableOnFatalError(leased)
     }
 
+    /** Applies the transition only; the caller refills off the request thread. */
     fun onLeasesChanged(leased: Int) {
         stateMachine.onLeasesChanged(leased)
         applyState()
-        refill(leased)
     }
 
     fun tick(leased: Int) {
+        // Also catches a release that read the on-demand state just before a concurrent enable.
+        onLeasesChanged(leased)
         retiredPools.removeAll { retired ->
             retired.tick(0)
             retired.status(0).warming == 0

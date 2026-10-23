@@ -14,6 +14,7 @@ import com.badoo.automation.deviceserver.host.pool.PoolNotReadyException
 import com.badoo.automation.deviceserver.host.pool.PoolSpec
 import com.badoo.automation.deviceserver.host.pool.PoolSpecMismatchException
 import com.badoo.automation.deviceserver.host.pool.PoolState
+import com.badoo.automation.deviceserver.host.pool.PoolStateConflictException
 import com.badoo.automation.deviceserver.host.pool.PoolStatusDto
 import com.badoo.automation.deviceserver.ios.simulator.ISimulator
 import com.badoo.automation.deviceserver.util.TcpRelay
@@ -134,9 +135,9 @@ class SimulatorsNodePoolTest {
 
         node.deleteReleaseDeviceForTests(dto.ref, "test")
 
-        val status = node.poolStatus()
-        assertEquals(PoolState.Pool, status.state)
-        assertEquals(1, status.warming)
+        assertEquals(PoolState.Pool, node.poolStatus().state)
+        awaitSpawned(2)
+        assertEquals(1, node.poolStatus().warming)
     }
 
     @Test
@@ -151,6 +152,31 @@ class SimulatorsNodePoolTest {
         assertEquals(DeviceState.CREATED, dto.state)
         assertEquals(spawnedBefore, udidCounter.get())
         assertEquals(1, node.poolStatus().leased)
+    }
+
+    @Test
+    fun createUnderLimitDoesNotSpawn() {
+        val node = node(limit = 3)
+        node.enablePool(spec)
+        states["CLONE-1"] = DeviceState.CREATED
+        node.reconcile() // CLONE-1 ready, CLONE-2 warming: 2 of 3
+        val spawnedBefore = udidCounter.get()
+
+        val dto = node.createDeviceForTests(caps)
+
+        assertEquals("CLONE-1", dto.info.udid)
+        assertEquals(spawnedBefore, udidCounter.get())
+    }
+
+    @Test
+    fun secondEnableIsConflictWithoutSimctl() {
+        val node = node()
+        node.enablePool(spec)
+
+        val e = assertFailsWith<PoolStateConflictException> { node.enablePool(spec.copy(model = "iPhone 15")) }
+
+        assertEquals("Pool is already enabled (iPhone 11 / iOS 26.5, state pool). Disable it first.", e.message)
+        verify(simulatorProvider, times(1)).checkCloneable(any())
     }
 
     @Test
@@ -189,7 +215,7 @@ class SimulatorsNodePoolTest {
         try {
             node.deleteReleaseDeviceForTests(dto.ref, "test")
 
-            assertEquals(2, udidCounter.get())
+            awaitSpawned(2)
             assertEquals(1, node.poolStatus().warming)
             verify(simulatorProvider, never()).deleteSimulator("CLONE-1")
         } finally {
@@ -209,7 +235,7 @@ class SimulatorsNodePoolTest {
         assertEquals(dto.ref, after.ref)
         assertEquals("CLONE-2", after.info.udid)
         assertEquals(DeviceState.CREATED, after.state)
-        assertEquals(3, udidCounter.get())
+        awaitSpawned(3)
         verify(simulatorProvider, timeout(2000)).deleteSimulator("CLONE-1")
     }
 
@@ -306,6 +332,12 @@ class SimulatorsNodePoolTest {
         val status = node.poolStatus()
         assertEquals(PoolState.OnDemand, status.state)
         assertEquals(message, status.lastError)
+    }
+
+    private fun awaitSpawned(count: Int) {
+        val deadline = System.nanoTime() + Duration.ofSeconds(2).toNanos()
+        while (udidCounter.get() < count && System.nanoTime() < deadline) Thread.sleep(5)
+        assertEquals(count, udidCounter.get())
     }
 
     /** Enables the pool, raises clones up to the limit and marks the first [ready] of them booted. */

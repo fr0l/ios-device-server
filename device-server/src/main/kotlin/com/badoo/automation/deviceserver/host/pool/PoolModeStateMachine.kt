@@ -2,6 +2,8 @@ package com.badoo.automation.deviceserver.host.pool
 
 /** Pool mode transitions only; not thread-safe, the caller holds the node lock. */
 class PoolModeStateMachine {
+    // Volatile: release reads it without the node lock to skip the lock in on-demand mode.
+    @Volatile
     var state: PoolState = PoolState.OnDemand
         private set
 
@@ -9,6 +11,12 @@ class PoolModeStateMachine {
         private set
 
     fun enable(spec: PoolSpec, activeLeases: Int) {
+        checkCanEnable()
+        this.spec = spec
+        state = if (activeLeases == 0) PoolState.Pool else PoolState.EnablePending
+    }
+
+    fun checkCanEnable() {
         if (state != PoolState.OnDemand) {
             val current = this.spec
             throw PoolStateConflictException(
@@ -16,8 +24,6 @@ class PoolModeStateMachine {
                     "Disable it first."
             )
         }
-        this.spec = spec
-        state = if (activeLeases == 0) PoolState.Pool else PoolState.EnablePending
     }
 
     fun disable(activeLeases: Int) {
