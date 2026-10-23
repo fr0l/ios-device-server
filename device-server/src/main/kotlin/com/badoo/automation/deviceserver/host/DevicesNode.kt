@@ -245,13 +245,6 @@ class DevicesNode(
         )
     }
 
-    override fun prebootSimulatorForTests(desiredCaps: DesiredCapabilities): DeviceDTO {
-        throw UnsupportedOperationException(
-            "Pre-booting simulators is not applicable for physical devices. " +
-            "Use SimulatorsNode for simulator operations."
-        )
-    }
-
     override fun createDeviceForTests(desiredCaps: DesiredCapabilities): DeviceDTO {
         unavailableReason?.let { throw NoAliveNodesException(it) }
         lateinit var slot: DeviceSlot

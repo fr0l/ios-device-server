@@ -68,39 +68,13 @@ class SimulatorsNode(
 
     // region: Simulator operations: Create, Delete
     override fun createDeviceForTests(desiredCaps: DesiredCapabilities): DeviceDTO {
-        return createSimulatorForTests(desiredCaps, isSimulatorClone = desiredCaps.isSimulatorClone, shouldPrebootSimulators = false)
+        return createSimulatorForTests(desiredCaps, isSimulatorClone = desiredCaps.isSimulatorClone)
     }
 
-    override fun prebootSimulatorForTests(desiredCaps: DesiredCapabilities): DeviceDTO {
-        logger.info(logMarker, "Prebooting simulator for desired capabilities: $desiredCaps. ${Thread.currentThread().threadId()}")
-        // TODO: Implement pre-boot simulator pool feature
-        // The pre-boot infrastructure exists (preBootedClonedVacantSimulators) but is not fully implemented yet.
-        // For now, fall back to regular simulator creation.
-        return createSimulatorForTests(desiredCaps, isSimulatorClone = desiredCaps.isSimulatorClone, shouldPrebootSimulators = false)
-    }
-
-    private val preBootedClonedVacantSimulators = ConcurrentHashMap<DeviceRef, DeviceDTO>()
     private val createSimulatorForTestsLock = ReentrantLock(true)
 
-    private fun createSimulatorForTests(desiredCaps: DesiredCapabilities, isSimulatorClone: Boolean, shouldPrebootSimulators: Boolean): DeviceDTO {
+    private fun createSimulatorForTests(desiredCaps: DesiredCapabilities, isSimulatorClone: Boolean): DeviceDTO {
         createSimulatorForTestsLock.withLock {
-            if (shouldPrebootSimulators && isSimulatorClone) {
-                logger.info(logMarker, "Will create simulator for desired capabilities: $desiredCaps with prebooting enabled. ${Thread.currentThread().threadId()}")
-                val cachedSimulator: MutableMap.MutableEntry<DeviceRef, DeviceDTO>? = preBootedClonedVacantSimulators.entries.firstOrNull()
-
-                if (cachedSimulator != null) {
-                    val createdSimulator = createdSimulators[cachedSimulator.key]
-                    if (createdSimulator != null && createdSimulator.deviceState == DeviceState.CREATED) {
-//                    if (createdSimulator != null) {
-                        preBootedClonedVacantSimulators.remove(cachedSimulator.key)
-                        logger.info(logMarker, "Using prebooted simulator: ${cachedSimulator.key} for desired capabilities: $desiredCaps. ${Thread.currentThread().threadId()}")
-                        return cachedSimulator.value
-                    }
-                } else {
-                    logger.info(logMarker, "No prebooted simulator found for desired capabilities: $desiredCaps, will create a new one. ${Thread.currentThread().threadId()}")
-                }
-            }
-
             if (createdSimulators.size >= simulatorLimit) {
                 val message = "$this was asked for a newSimulator, but is already at capacity $simulatorLimit"
                 logger.error(logMarker, message)
@@ -148,14 +122,7 @@ class SimulatorsNode(
 
             logger.debug(simLogMarker, "Created simulator $ref")
 
-            val deviceDTO = DeviceDTO(simulator)
-
-            if (shouldPrebootSimulators && isSimulatorClone) {
-                preBootedClonedVacantSimulators[ref] = deviceDTO
-                logger.info(logMarker, "Added simulator $ref to prebootedClonedVacantSimulators. ${Thread.currentThread().threadId()}")
-            }
-
-            return deviceDTO
+            return DeviceDTO(simulator)
         }
     }
 
@@ -165,11 +132,6 @@ class SimulatorsNode(
     override fun deleteSimulatorWithForce(deviceRef: DeviceRef, reason: String) {
         val simulator = createdSimulators[deviceRef]
             ?: return
-
-        createSimulatorForTestsLock.withLock {
-            preBootedClonedVacantSimulators.remove(deviceRef)
-            logger.info(logMarker, "Removed simulator $deviceRef from prebootedClonedVacantSimulators due to deleteSimulatorWithForce. ${Thread.currentThread().threadId()}")
-        }
 
         val udid = simulator.udid
         simulator.release("deleteReleaseDeviceForTests $reason $deviceRef")
@@ -187,11 +149,6 @@ class SimulatorsNode(
     override fun deleteReleaseDeviceForTests(deviceRef: DeviceRef, reason: String): Boolean {
         val simulator = createdSimulators[deviceRef]
             ?: return false
-
-        createSimulatorForTestsLock.withLock {
-            preBootedClonedVacantSimulators.remove(deviceRef)
-            logger.info(logMarker, "Removed simulator $deviceRef from prebootedClonedVacantSimulators due to deleteReleaseDeviceForTests. ${Thread.currentThread().threadId()}")
-        }
 
         simulator.release("deleteReleaseDeviceForTests $reason $deviceRef")
 

@@ -70,7 +70,6 @@ interface IDeviceNode {
     fun totalCapacity(desiredCaps: DesiredCapabilities): Int
     fun capacityRemaining(desiredCaps: DesiredCapabilities): Float
     fun createDeviceForTests(desiredCaps: DesiredCapabilities): DeviceDTO
-    fun prebootSimulatorForTests(desiredCaps: DesiredCapabilities): DeviceDTO
     fun dispose()
     fun uninstallApplication(deviceRef: DeviceRef, bundleId: String)
     fun deleteAppData(deviceRef: DeviceRef, bundleId: String)

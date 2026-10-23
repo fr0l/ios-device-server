@@ -201,24 +201,6 @@ class DeviceManager(
         return dto
     }
 
-    fun prebootSimulatorForTests(desiredCaps: DesiredCapabilities, userId: String?): DeviceDTO {
-        val node = nodes.filter { it.supports(desiredCaps) }
-            .maxByOrNull { it.capacityRemaining(desiredCaps) }
-            ?: throw NoAliveNodesException("No node supports $desiredCaps")
-
-        val dto = node.prebootSimulatorForTests(desiredCaps)
-        logger.info("Preboot device dto $dto")
-
-        val logMarker = MapEntriesAppendingMarker(mutableMapOf(
-            LogMarkers.DEVICE_REF to dto.ref,
-            LogMarkers.UDID to dto.info.udid
-        ))
-        logger.info(logMarker, "Preboot device started")
-
-        activeDevices.registerDevice(dto.ref, node, userId)
-        return dto
-    }
-
     fun deleteReleaseDevice(ref: DeviceRef, reason: String) {
         try {
             activeDevices.releaseDevice(ref, reason)
