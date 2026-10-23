@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
 import org.junit.Test
+import java.time.Duration
 
 class DeviceServerConfigTest {
 
@@ -107,5 +108,31 @@ class DeviceServerConfigTest {
     fun ciIsOffUnlessTheDeploymentSaysSo() {
         assertEquals(false, JsonMapper().fromJson<DeviceServerConfig>("{}").ci)
         assertEquals(true, JsonMapper().fromJson<DeviceServerConfig>("""{"ci": true}""").ci)
+    }
+
+    @Test
+    fun leaseTimeoutDefaultsTo3600Seconds() {
+        assertEquals(Duration.ofSeconds(3600), DeviceServerConfig().deviceLeaseTimeout)
+    }
+
+    @Test
+    fun leaseTimeoutReadsTimeoutsDevice() {
+        val config = DeviceServerConfig(timeouts = mapOf("device" to "600"))
+
+        assertEquals(Duration.ofSeconds(600), config.deviceLeaseTimeout)
+    }
+
+    @Test
+    fun leaseTimeoutIgnoresNonPositive() {
+        val config = DeviceServerConfig(timeouts = mapOf("device" to "0"))
+
+        assertEquals(Duration.ofSeconds(3600), config.deviceLeaseTimeout)
+    }
+
+    @Test
+    fun leaseTimeoutIgnoresNonNumeric() {
+        val config = DeviceServerConfig(timeouts = mapOf("device" to "soon"))
+
+        assertEquals(Duration.ofSeconds(3600), config.deviceLeaseTimeout)
     }
 }

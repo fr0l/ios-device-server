@@ -51,7 +51,8 @@ class SimulatorsNode(
     private val portAllocator: PortAllocator,
     private val publicPortPool: PublicPortPool,
     private val simulatorFactory: ISimulatorFactory = object : ISimulatorFactory {},
-    private val disabledServices: List<String> = emptyList()
+    private val disabledServices: List<String> = emptyList(),
+    private val defaultLeaseTimeout: Duration = Duration.ofHours(1)
 ) : IDeviceNode {
     private val simulatorsBootExecutorService: ExecutorService = Executors.newFixedThreadPool(simulatorLimit)
     private val prepareTasks = ConcurrentHashMap<String, Future<*>>()

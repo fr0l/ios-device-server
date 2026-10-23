@@ -39,7 +39,8 @@ class HostFactory(
                 createMissingBaseSimulators = !config.ci,
                 portAllocator = privatePortAllocator,
                 publicPortPool = publicPortPool,
-                disabledServices = sim.disabledSimulatorServices
+                disabledServices = sim.disabledSimulatorServices,
+                defaultLeaseTimeout = config.deviceLeaseTimeout
             )
         }
 

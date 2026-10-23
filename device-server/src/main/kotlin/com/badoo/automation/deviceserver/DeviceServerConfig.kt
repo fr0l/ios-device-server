@@ -3,8 +3,10 @@ package com.badoo.automation.deviceserver
 import com.badoo.automation.deviceserver.health.HealthConfig
 import com.badoo.automation.deviceserver.ios.device.ConfiguredDevice
 import com.badoo.automation.deviceserver.util.NetworkUtils
+import com.fasterxml.jackson.annotation.JsonIgnore
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.annotation.JsonProperty
+import java.time.Duration
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class DeviceServerConfig(
@@ -29,6 +31,16 @@ data class DeviceServerConfig(
      * deployments set `public_host` to the Mac's address.
      */
     fun publicHost(): String = publicHostName ?: NetworkUtils.LOOPBACK
+
+    /** `timeouts.device` in seconds; the default applies when absent, non-numeric or not positive. */
+    @get:JsonIgnore
+    val deviceLeaseTimeout: Duration
+        get() = timeouts["device"]?.toLongOrNull()?.takeIf { it > 0 }?.let(Duration::ofSeconds)
+            ?: Duration.ofSeconds(DEFAULT_LEASE_TIMEOUT_SECONDS)
+
+    private companion object {
+        const val DEFAULT_LEASE_TIMEOUT_SECONDS = 3600L
+    }
 }
 
 @JsonIgnoreProperties(ignoreUnknown = true)
