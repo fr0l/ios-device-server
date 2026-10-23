@@ -33,6 +33,9 @@ class ActiveDevices(
         val list = devices.map {
             try {
                 it.value.node.getDeviceDTO(it.value.ref)
+            } catch (ex: LeaseExpiredException) {
+                // Kept registered so later calls still answer 410; dropped on release or delete.
+                null
             } catch (ex: DeviceNotFoundException) {
                 disconnected.add(it.key)
                 null

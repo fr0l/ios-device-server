@@ -287,6 +287,23 @@ class SimulatorsNodeLeaseTest {
     }
 
     @Test
+    fun listingExpiredLeaseKeepsItGone() {
+        val node = node()
+        val dto = node.createDeviceForTests(caps)
+        clock.now = clock.now.plus(Duration.ofMinutes(61))
+        node.reconcile()
+        val activeDevices = ActiveDevices()
+        activeDevices.registerDevice(dto.ref, node, "user")
+        val manager = DeviceManager(mock<DeviceServerConfig>(), mock<ApplicationConfiguration>(), mock(), activeDevices)
+
+        assertTrue(manager.getDeviceRefs().isEmpty())
+
+        assertFailsWith<LeaseExpiredException> { manager.getGetDeviceDTO(dto.ref) }
+        assertFailsWith<LeaseExpiredException> { manager.deleteReleaseDevice(dto.ref, "test") }
+        assertTrue(activeDevices.deviceRefs().isEmpty())
+    }
+
+    @Test
     fun resetOfReleasedLeaseIsNotFound() {
         val node = node()
         val dto = node.createDeviceForTests(caps)
