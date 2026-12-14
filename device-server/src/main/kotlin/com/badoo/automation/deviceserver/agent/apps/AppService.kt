@@ -30,7 +30,8 @@ class AppService(
     )
 
     data class LaunchRequest(
-        @JsonProperty("bundle_id") val bundleId: String,
+        /** Required for a launch on its own; an install with launch defaults it to the installed app. */
+        @JsonProperty("bundle_id") val bundleId: String? = null,
         val mode: String = MODE_RELAUNCH,
         val env: Map<String, String> = emptyMap(),
         val args: List<String> = emptyList(),
@@ -63,6 +64,7 @@ class AppService(
     }
 
     fun launch(target: LeaseTarget, request: LaunchRequest): LaunchResult {
+        val bundleId = request.bundleId ?: invalidArgument("bundle_id is required")
         val terminate = when (request.mode) {
             MODE_RELAUNCH -> listOf("--terminate-running-process")
             MODE_FOREGROUND -> emptyList()
@@ -73,24 +75,24 @@ class AppService(
 
         val launchedAt = System.nanoTime()
         val result = shell.exec(
-            simctl("launch") + terminate + listOf(target.udid, request.bundleId) + request.args,
+            simctl("launch") + terminate + listOf(target.udid, bundleId) + request.args,
             environment = request.env.mapKeys { "SIMCTL_CHILD_${it.key}" },
             timeOut = LAUNCH_TIMEOUT,
             returnFailure = true
         )
         if (!result.isSuccess) {
             throw AgentException(
-                AgentErrorCode.LaunchFailed, "Cannot launch ${request.bundleId} on ${target.ref}",
+                AgentErrorCode.LaunchFailed, "Cannot launch $bundleId on ${target.ref}",
                 mapOf("stderr" to result.stdErr.trim())
             )
         }
         val pid = LAUNCH_OUTPUT.find(result.stdOut)?.groupValues?.get(1)?.toLong()
             ?: throw AgentException(AgentErrorCode.LaunchFailed, "simctl launch printed no pid: ${result.stdOut.trim()}")
 
-        if (watchSurvives(pid, request.crashWatchMs)) return LaunchResult(request.bundleId, pid, running = true)
+        if (watchSurvives(pid, request.crashWatchMs)) return LaunchResult(bundleId, pid, running = true)
 
-        val crash = findCrash(target, request.bundleId, Duration.ofNanos(System.nanoTime() - launchedAt))
-        return LaunchResult(request.bundleId, pid, running = false, exitReason = if (crash != null) "crashed" else "exited", crash = crash)
+        val crash = findCrash(target, bundleId, Duration.ofNanos(System.nanoTime() - launchedAt))
+        return LaunchResult(bundleId, pid, running = false, exitReason = if (crash != null) "crashed" else "exited", crash = crash)
     }
 
     fun terminate(target: LeaseTarget, bundleId: String) {

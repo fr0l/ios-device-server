@@ -1,5 +1,7 @@
 package com.badoo.automation.deviceserver
 
+import com.badoo.automation.deviceserver.agent.AgentModule
+import com.badoo.automation.deviceserver.agent.agentRoutes
 import com.badoo.automation.deviceserver.controllers.DevicesController
 import com.badoo.automation.deviceserver.controllers.PoolController
 import com.badoo.automation.deviceserver.controllers.SpeedTest
@@ -10,6 +12,7 @@ import com.badoo.automation.deviceserver.health.HealthService
 import com.badoo.automation.deviceserver.health.HostProbes
 import com.badoo.automation.deviceserver.health.HostResourcesSampler
 import com.badoo.automation.deviceserver.host.HostFactory
+import com.badoo.automation.deviceserver.host.Remote
 import com.badoo.automation.deviceserver.host.management.DeviceManager
 import com.badoo.automation.deviceserver.metrics.DeviceServerMetrics
 import com.badoo.automation.deviceserver.host.management.errors.DeviceCreationException
@@ -97,6 +100,7 @@ fun Application.module() {
     val devicesController = DevicesController(deviceManager)
     val statusController = StatusController(deviceManager)
     val poolController = PoolController(deviceManager)
+    val agent = AgentModule.create(config.artifacts, appConfiguration, deviceManager, Remote.getLocalCommandExecutor())
     val hostProbes = HostProbes(
         config = config.health,
         volumes = mapOf(
@@ -180,6 +184,7 @@ fun Application.module() {
         }
 
         poolRoutes(poolController)
+        agentRoutes(agent)
 
         route("devices") {
             get {
@@ -188,8 +193,8 @@ fun Application.module() {
             post {
 //                val user = call.principal<UserIdPrincipal>()
                 val user = defaultUser
-                val deviceDto: DeviceDTO = devicesController.createDevice(jsonContent<DesiredCapabilities>(call), user)
-                call.respond(deviceDto)
+                // Optional "app" and "launch" install and start an app on the new lease in the same call
+                call.respond(agent.provisioner.create(jsonContent(call)) { caps -> devicesController.createDevice(caps, user) })
             }
             delete {
 //                val user = call.principal<UserIdPrincipal>()

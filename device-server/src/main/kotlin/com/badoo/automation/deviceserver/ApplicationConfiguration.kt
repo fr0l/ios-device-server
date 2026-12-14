@@ -26,5 +26,7 @@ class ApplicationConfiguration {
     val trustStorePath: String = System.getProperty("trust.store.path", "")
     val assetsPath: String = System.getProperty("media.assets.path", "")
     val appBundleCachePath: File = File(System.getProperty("app.bundle.cache.path", File(homeDirectory, ".iosctl/app_bundle_cache").absolutePath))
+    val agentArtifactsPath: File = File(System.getProperty("agent.artifacts.path", File(homeDirectory, ".iosctl/agent_artifacts").absolutePath))
+    val artifactCachePath: File = File(System.getProperty("artifact.cache.path", File(homeDirectory, ".iosctl/artifact_cache").absolutePath))
     val videoRecorderClassName: String = System.getProperty("video.recorder", FFMPEGVideoRecorder::class.qualifiedName)
 }
