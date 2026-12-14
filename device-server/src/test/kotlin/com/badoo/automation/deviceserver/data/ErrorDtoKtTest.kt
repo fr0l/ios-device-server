@@ -24,4 +24,27 @@ class ErrorDtoKtTest {
         )
         Assert.assertEquals(expectedStackTrace, exception.toDto().stackTrace)
     }
+
+    @Test
+    fun agentExceptionCarriesCodeAndDetails() {
+        val dto = com.badoo.automation.deviceserver.agent.AgentException(
+            com.badoo.automation.deviceserver.agent.AgentErrorCode.SelectorNotFound, "no match", mapOf("candidates" to listOf("a"))
+        ).toDto()
+
+        Assert.assertEquals("selector_not_found", dto.code)
+        Assert.assertEquals(mapOf("candidates" to listOf("a")), dto.details)
+    }
+
+    @Test
+    fun leaseExpiredHasItsOwnCode() {
+        val dto = com.badoo.automation.deviceserver.host.pool.LeaseExpiredException("gone").toDto()
+
+        Assert.assertEquals("lease_expired", dto.code)
+        Assert.assertNull(dto.details)
+    }
+
+    @Test
+    fun otherExceptionsHaveNoCode() {
+        Assert.assertNull(RuntimeException("x").toDto().code)
+    }
 }

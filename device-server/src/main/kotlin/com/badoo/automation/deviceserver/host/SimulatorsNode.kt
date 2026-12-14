@@ -3,6 +3,7 @@ package com.badoo.automation.deviceserver.host
 import com.badoo.automation.deviceserver.LogMarkers.Companion.DEVICE_REF
 import com.badoo.automation.deviceserver.LogMarkers.Companion.HOSTNAME
 import com.badoo.automation.deviceserver.LogMarkers.Companion.UDID
+import com.badoo.automation.deviceserver.agent.LeaseTarget
 import com.badoo.automation.deviceserver.data.*
 import com.badoo.automation.deviceserver.data.DeviceType
 import com.badoo.automation.deviceserver.host.management.ApplicationBundle
@@ -38,6 +39,7 @@ import net.logstash.logback.marker.MapEntriesAppendingMarker
 import org.slf4j.LoggerFactory
 import java.io.File
 import java.net.BindException
+import java.net.URI
 import java.net.URL
 import java.nio.file.Files
 import java.nio.file.Path
@@ -496,6 +498,12 @@ class SimulatorsNode(
     }
 
     override fun getDeviceFor(ref: DeviceRef): ISimulator = leases.get(ref).simulator
+
+    fun agentTarget(ref: DeviceRef): LeaseTarget {
+        val current = leases.get(ref).current
+        // The driver listens on the clone's private port; the server reaches it over the loopback.
+        return LeaseTarget(ref, current.simulator.udid, URI("http://${NetworkUtils.LOOPBACK}:${current.privatePorts.wdaPort}/"))
+    }
     // endregion
 
     // region: Node operations: Prepare & Reboot & Dispose

@@ -36,6 +36,9 @@ class SimulatorLease(
 
     val privatePorts: DeviceAllocatedPorts get() = backing.privatePorts
 
+    /** Simulator and its private ports read together, consistent across a concurrent [swap]. */
+    val current: SpawnedSimulator get() = backing
+
     private val relays: List<TcpRelay> = publicPorts.toList().zip(initialPrivatePorts.toList())
         .map { (listen, target) -> relayFactory(listen, target) }
 

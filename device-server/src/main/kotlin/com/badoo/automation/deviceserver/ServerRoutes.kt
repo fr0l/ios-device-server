@@ -1,5 +1,6 @@
 package com.badoo.automation.deviceserver
 
+import com.badoo.automation.deviceserver.agent.AgentException
 import com.badoo.automation.deviceserver.controllers.DevicesController
 import com.badoo.automation.deviceserver.controllers.PoolController
 import com.badoo.automation.deviceserver.data.ErrorDto
@@ -37,6 +38,7 @@ internal fun Application.installStatusPages() {
 
         exception<Throwable> { call: ApplicationCall, cause: Throwable ->
             val statusCode = when (cause) {
+                is AgentException -> HttpStatusCode.fromValue(cause.errorCode.httpStatus)
                 is LeaseExpiredException -> HttpStatusCode.Gone
                 is PoolSpecMismatchException, is UnsupportedResetException -> HttpStatusCode.BadRequest
                 is PoolStateConflictException -> HttpStatusCode.Conflict
@@ -57,7 +59,8 @@ internal fun Application.installStatusPages() {
                 )
             )
 
-            if (cause !is OverCapacityException && cause !is PoolNotReadyException && cause !is FileNotFoundException) {
+            val isClientError = cause is AgentException && cause.errorCode.httpStatus < 500
+            if (cause !is OverCapacityException && cause !is PoolNotReadyException && cause !is FileNotFoundException && !isClientError) {
                 logger.error(marker, "HTTP_API: $path | Error: ${cause.message}", cause)
             }
 
