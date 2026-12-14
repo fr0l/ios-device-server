@@ -60,6 +60,7 @@ dependencies {
 
     testImplementation("org.mockito.kotlin:mockito-kotlin:6.4.0")
     testImplementation("org.hamcrest:hamcrest-junit:2.0.0.0")
+    testImplementation("com.squareup.okhttp3:mockwebserver3:5.5.0")
 }
 
 // Read by BuildInfo for GET /status/health; a native image has no jar manifest to carry the version.
