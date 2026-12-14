@@ -1,10 +1,10 @@
 package com.badoo.automation.deviceserver.agent.apps
 
 import com.badoo.automation.deviceserver.JsonMapper
-import com.badoo.automation.deviceserver.agent.AgentErrorCode
-import com.badoo.automation.deviceserver.agent.AgentException
+import com.badoo.automation.deviceserver.errors.AgentErrorCode
+import com.badoo.automation.deviceserver.errors.AgentException
 import com.badoo.automation.deviceserver.agent.LeaseTarget
-import com.badoo.automation.deviceserver.agent.invalidArgument
+import com.badoo.automation.deviceserver.errors.invalidArgument
 import com.badoo.automation.deviceserver.artifacts.AppSource
 import com.badoo.automation.deviceserver.data.DesiredCapabilities
 import com.badoo.automation.deviceserver.data.DeviceDTO
@@ -54,7 +54,7 @@ class LeaseProvisioner(
             val installed = source?.let { installFlow.install(target, it, launch) }
             val launched = installed?.launch ?: launch?.let { apps.launch(target, it) }
             return ProvisionedLease(device, installed?.copy(launch = null), launched)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             logger.warn("Releasing ${device.ref}: app provisioning failed: ${e.message}")
             runCatching { release(device.ref) }.onFailure { logger.error("Release of ${device.ref} failed", it) }
             throw e

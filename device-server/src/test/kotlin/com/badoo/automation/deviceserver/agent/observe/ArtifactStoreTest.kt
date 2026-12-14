@@ -1,6 +1,6 @@
 package com.badoo.automation.deviceserver.agent.observe
 
-import com.badoo.automation.deviceserver.agent.AgentException
+import com.badoo.automation.deviceserver.errors.AgentException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

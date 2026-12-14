@@ -27,8 +27,8 @@ class ErrorDtoKtTest {
 
     @Test
     fun agentExceptionCarriesCodeAndDetails() {
-        val dto = com.badoo.automation.deviceserver.agent.AgentException(
-            com.badoo.automation.deviceserver.agent.AgentErrorCode.SelectorNotFound, "no match", mapOf("candidates" to listOf("a"))
+        val dto = com.badoo.automation.deviceserver.errors.AgentException(
+            com.badoo.automation.deviceserver.errors.AgentErrorCode.SelectorNotFound, "no match", mapOf("candidates" to listOf("a"))
         ).toDto()
 
         Assert.assertEquals("selector_not_found", dto.code)

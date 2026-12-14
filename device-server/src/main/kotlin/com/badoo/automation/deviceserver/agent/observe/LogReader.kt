@@ -1,7 +1,7 @@
 package com.badoo.automation.deviceserver.agent.observe
 
 import com.badoo.automation.deviceserver.agent.LeaseTarget
-import com.badoo.automation.deviceserver.agent.invalidArgument
+import com.badoo.automation.deviceserver.errors.invalidArgument
 import com.badoo.automation.deviceserver.command.IShellCommand
 import com.badoo.automation.deviceserver.simctl.SimCtlException
 import java.time.Duration

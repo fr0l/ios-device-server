@@ -191,19 +191,17 @@ class SimulatorsNodeLeaseTest {
     }
 
     @Test
-    fun agentTargetFollowsResetToNewClone() {
+    fun leaseBackingFollowsResetToNewClone() {
         val node = node()
         val dto = node.createDeviceForTests(caps)
-        val before = node.agentTarget(dto.ref)
+        val before = node.leaseBacking(dto.ref)
 
         node.resetDevice(dto.ref)
-        val after = node.agentTarget(dto.ref)
+        val after = node.leaseBacking(dto.ref)
 
-        assertEquals("CLONE-1", before.udid)
-        assertEquals("CLONE-2", after.udid)
-        assertEquals(dto.ref, after.ref)
-        assertEquals("127.0.0.1", after.driverEndpoint.host)
-        assertNotEquals(before.driverEndpoint.port, after.driverEndpoint.port)
+        assertEquals("CLONE-1", before.simulator.udid)
+        assertEquals("CLONE-2", after.simulator.udid)
+        assertNotEquals(before.privatePorts.wdaPort, after.privatePorts.wdaPort)
     }
 
     @Test

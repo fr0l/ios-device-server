@@ -1,6 +1,6 @@
 package com.badoo.automation.deviceserver.agent.driver
 
-import com.badoo.automation.deviceserver.agent.invalidArgument
+import com.badoo.automation.deviceserver.errors.invalidArgument
 
 /** Element selector: identifier (exact), label (exact, then case-insensitive contains), type; [index] among matches. */
 data class Selector(

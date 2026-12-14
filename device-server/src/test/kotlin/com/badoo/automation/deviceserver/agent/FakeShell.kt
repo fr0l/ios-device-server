@@ -18,6 +18,11 @@ class FakeShell : IShellCommand {
         rules += argument to answer
     }
 
+    /** Like [onCall], but wins over rules added before. */
+    fun onCallFirst(argument: String, answer: (List<String>) -> CommandResult) {
+        rules.add(0, argument to answer)
+    }
+
     fun commandsWith(argument: String) = commands.filter { it.contains(argument) }
 
     override fun exec(

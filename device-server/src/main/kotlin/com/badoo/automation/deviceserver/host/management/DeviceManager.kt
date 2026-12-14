@@ -3,9 +3,9 @@ package com.badoo.automation.deviceserver.host.management
 import com.badoo.automation.deviceserver.ApplicationConfiguration
 import com.badoo.automation.deviceserver.DeviceServerConfig
 import com.badoo.automation.deviceserver.LogMarkers
-import com.badoo.automation.deviceserver.agent.AgentErrorCode
-import com.badoo.automation.deviceserver.agent.AgentException
-import com.badoo.automation.deviceserver.agent.LeaseTarget
+import com.badoo.automation.deviceserver.errors.AgentErrorCode
+import com.badoo.automation.deviceserver.errors.AgentException
+import com.badoo.automation.deviceserver.host.pool.SpawnedSimulator
 import com.badoo.automation.deviceserver.data.*
 import com.badoo.automation.deviceserver.host.HostFactory
 import com.badoo.automation.deviceserver.host.DevicesNode
@@ -81,9 +81,9 @@ class DeviceManager(
         nodes.filterIsInstance<SimulatorsNode>().singleOrNull()
             ?: throw PoolStateConflictException("Simulators are not enabled on this server.")
 
-    /** The simulator behind a lease, for the agent API; simulators only. */
-    fun agentTarget(ref: DeviceRef): LeaseTarget =
-        (activeDevices.getNodeFor(ref) as? SimulatorsNode)?.agentTarget(ref)
+    /** The simulator clone behind a lease and its private ports; simulators only. */
+    fun leaseBacking(ref: DeviceRef): SpawnedSimulator =
+        (activeDevices.getNodeFor(ref) as? SimulatorsNode)?.leaseBacking(ref)
             ?: throw AgentException(AgentErrorCode.InvalidArgument, "Device $ref is not a simulator; the agent API serves simulators only")
 
     fun getStatus(): Map<String, Any> {

@@ -18,6 +18,8 @@ import com.badoo.automation.deviceserver.agent.observe.VideoRecordings
 import com.badoo.automation.deviceserver.artifacts.AppSource
 import com.badoo.automation.deviceserver.artifacts.ArtifactService
 import com.badoo.automation.deviceserver.artifacts.InstallableApp
+import com.badoo.automation.deviceserver.errors.AgentErrorCode
+import com.badoo.automation.deviceserver.errors.AgentException
 import com.badoo.automation.deviceserver.installStatusPages
 import com.badoo.automation.deviceserver.json
 import io.ktor.client.request.get

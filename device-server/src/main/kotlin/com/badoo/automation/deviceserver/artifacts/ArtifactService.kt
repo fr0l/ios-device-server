@@ -1,8 +1,8 @@
 package com.badoo.automation.deviceserver.artifacts
 
-import com.badoo.automation.deviceserver.agent.AgentErrorCode
-import com.badoo.automation.deviceserver.agent.AgentException
-import com.badoo.automation.deviceserver.agent.invalidArgument
+import com.badoo.automation.deviceserver.errors.AgentErrorCode
+import com.badoo.automation.deviceserver.errors.AgentException
+import com.badoo.automation.deviceserver.errors.invalidArgument
 import com.fasterxml.jackson.annotation.JsonIgnore
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.annotation.JsonProperty
@@ -13,8 +13,12 @@ import java.io.File
 import java.io.InputStream
 import java.nio.file.FileSystems
 import java.nio.file.Files
+import java.nio.file.InvalidPathException
 import java.nio.file.Path
 import java.security.MessageDigest
+import java.time.Duration
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 
 /** Where an app comes from: a TeamCity build (optionally one artifact of it) or a TeamCity artifact URL. */
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -55,6 +59,7 @@ class ArtifactService(
     private val maxArtifactBytes: Long
 ) {
     private val logger = LoggerFactory.getLogger(javaClass.simpleName)
+    private val downloads = Semaphore(MAX_CONCURRENT_DOWNLOADS)
 
     private class Located(val buildId: Long, val buildTypeId: String, val path: String) {
         val sourceKey get() = "teamcity:$buildId/$path"
@@ -74,8 +79,10 @@ class ArtifactService(
         }
         val located = locate(source)
         cachedApp(located, expectedSha)?.let { return it.toInstallable(cacheHit = true, located) }
-        return cache.singleFlight(located.sourceKey) { cachedApp(located, expectedSha) ?: download(located, expectedSha) }
-            .toInstallable(cacheHit = false, located)
+        val loaded = cache.singleFlight(located.sourceKey) { cachedApp(located, expectedSha) ?: download(located, expectedSha) }
+        // Callers that waited on another caller's load check their own sha256 here.
+        if (expectedSha != null && loaded.sha256 != expectedSha) throw checksumMismatch(expectedSha, loaded.sha256, located)
+        return loaded.toInstallable(cacheHit = false, located)
     }
 
     private fun cachedApp(located: Located, expectedSha: String?): CachedApp? {
@@ -85,6 +92,17 @@ class ArtifactService(
     }
 
     private fun download(located: Located, requestSha: String?): CachedApp {
+        if (!downloads.tryAcquire(DOWNLOAD_WAIT.seconds, TimeUnit.SECONDS)) {
+            throw AgentException(AgentErrorCode.TeamCityUnavailable, "Too many artifact downloads in progress; retry later")
+        }
+        try {
+            return downloadPermitted(located, requestSha)
+        } finally {
+            downloads.release()
+        }
+    }
+
+    private fun downloadPermitted(located: Located, requestSha: String?): CachedApp {
         val client = requireTeamCity()
         val expected = requestSha ?: publishedSha256(client, located)
         val tmp = Files.createTempFile(cache.tmpDir.toPath(), "download-", ".zip").toFile()
@@ -102,9 +120,12 @@ class ArtifactService(
         }
     }
 
-    private fun publishedSha256(client: TeamCityClient, located: Located): String? =
-        client.getText(client.downloadUrl(located.buildTypeId, located.buildId, "${located.path}.sha256"))
-            ?.trim()?.split(Regex("\\s+"))?.firstOrNull()?.lowercase()?.takeIf { SHA256.matches(it) }
+    // A missing sidecar means none was published; a malformed one must not silently turn verification off.
+    private fun publishedSha256(client: TeamCityClient, located: Located): String? {
+        val text = client.getText(client.downloadUrl(located.buildTypeId, located.buildId, "${located.path}.sha256")) ?: return null
+        return text.trim().split(Regex("\\s+")).first().lowercase().takeIf { SHA256.matches(it) }
+            ?: throw AgentException(AgentErrorCode.ArtifactChecksumMismatch, "Published ${located.path}.sha256 is not a sha256")
+    }
 
     private fun copyHashing(input: InputStream, target: File, located: Located): String {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -189,10 +210,16 @@ class ArtifactService(
         const val KIND_APP = "app"
         private const val MB = 1024L * 1024
         private const val MAX_CANDIDATES = 20
+        private const val MAX_CONCURRENT_DOWNLOADS = 2
+        private val DOWNLOAD_WAIT: Duration = Duration.ofMinutes(10)
         private val SHA256 = Regex("[0-9a-f]{64}")
 
         private fun safePath(path: String): String {
-            val normalized = Path.of(path).normalize().toString()
+            val normalized = try {
+                Path.of(path).normalize().toString()
+            } catch (e: InvalidPathException) {
+                invalidArgument("Invalid artifact_path: ${e.reason}")
+            }
             if (path.isBlank() || normalized.startsWith("..") || normalized.startsWith("/")) invalidArgument("Invalid artifact_path: $path")
             return normalized
         }

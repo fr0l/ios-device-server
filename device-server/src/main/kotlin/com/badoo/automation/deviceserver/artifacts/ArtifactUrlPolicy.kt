@@ -1,7 +1,7 @@
 package com.badoo.automation.deviceserver.artifacts
 
-import com.badoo.automation.deviceserver.agent.AgentErrorCode
-import com.badoo.automation.deviceserver.agent.AgentException
+import com.badoo.automation.deviceserver.errors.AgentErrorCode
+import com.badoo.automation.deviceserver.errors.AgentException
 import java.net.URI
 
 /** Decides which URLs the server may fetch artifacts from; checked on every request, redirects included. */

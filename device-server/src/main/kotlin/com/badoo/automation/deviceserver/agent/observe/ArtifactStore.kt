@@ -1,6 +1,6 @@
 package com.badoo.automation.deviceserver.agent.observe
 
-import com.badoo.automation.deviceserver.agent.invalidArgument
+import com.badoo.automation.deviceserver.errors.invalidArgument
 import com.badoo.automation.deviceserver.data.DeviceRef
 import java.io.File
 import java.io.FileNotFoundException

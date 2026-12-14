@@ -2840,103 +2840,103 @@
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.agent.AgentErrorCode",
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.agent.AgentErrorCode$AppNotInstalled",
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$AppNotInstalled",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.agent.AgentErrorCode$ArtifactChecksumMismatch",
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$ArtifactChecksumMismatch",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.agent.AgentErrorCode$ArtifactNotFound",
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$ArtifactNotFound",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.agent.AgentErrorCode$ArtifactSourceNotAllowed",
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$ArtifactSourceNotAllowed",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.agent.AgentErrorCode$ArtifactTooLarge",
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$ArtifactTooLarge",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.agent.AgentErrorCode$Conflict",
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$Conflict",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.agent.AgentErrorCode$DriverUnavailable",
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$DriverUnavailable",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.agent.AgentErrorCode$InvalidArgument",
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$InvalidArgument",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.agent.AgentErrorCode$LaunchFailed",
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$LaunchFailed",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.agent.AgentErrorCode$NotFound",
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$NotFound",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.agent.AgentErrorCode$NotSimulatorBuild",
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$NotSimulatorBuild",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.agent.AgentErrorCode$SelectorNotFound",
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$SelectorNotFound",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.agent.AgentErrorCode$TeamCityUnavailable",
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$TeamCityUnavailable",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.agent.AgentErrorCode$Timeout",
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$Timeout",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.agent.AgentErrorCode$UnsupportedKey",
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$UnsupportedKey",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.agent.AgentException",
+      "type": "com.badoo.automation.deviceserver.errors.AgentException",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
@@ -3260,7 +3260,7 @@
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.agent.AgentErrorCode$DriverError",
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$DriverError",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true

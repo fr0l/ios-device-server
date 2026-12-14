@@ -1,6 +1,6 @@
 package com.badoo.automation.deviceserver.agent.observe
 
-import com.badoo.automation.deviceserver.agent.AgentException
+import com.badoo.automation.deviceserver.errors.AgentException
 import com.badoo.automation.deviceserver.agent.LeaseTarget
 import com.badoo.automation.deviceserver.command.CommandResult
 import com.badoo.automation.deviceserver.command.IShellCommand
@@ -28,6 +28,7 @@ class VideoRecordingsTest {
     private val execs = mutableListOf<List<String>>()
     private val process = mock<Process> {
         on { pid() } doReturn 4242L
+        on { isAlive } doReturn true
         on { waitFor(any(), any()) } doAnswer {
             File(started.last().last()).writeText("mp4")
             true
@@ -45,7 +46,7 @@ class VideoRecordingsTest {
     }
     private val scheduler = Executors.newSingleThreadScheduledExecutor()
     private val recordings by lazy {
-        VideoRecordings(shell, ArtifactStore(tmp.root, Duration.ofDays(3), Clock.systemUTC()), Clock.systemUTC(), scheduler)
+        VideoRecordings(shell, ArtifactStore(tmp.root, Duration.ofDays(3), Clock.systemUTC()), Clock.systemUTC(), scheduler) { execs += listOf("SIGINT", "$it") }
     }
 
     @Test
@@ -58,7 +59,7 @@ class VideoRecordingsTest {
         )
         val result = recordings.stop("ref-host", recording.recordingId)
 
-        assertEquals(listOf("/bin/kill", "-INT", "4242"), execs.single())
+        assertEquals(listOf("SIGINT", "4242"), execs.single())
         assertEquals(recording.recordingId, result.recordingId)
         assertEquals("/devices/ref-host/artifacts/${recording.recordingId}", result.url)
         assertEquals(3L, result.size)

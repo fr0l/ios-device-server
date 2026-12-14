@@ -1,10 +1,10 @@
 package com.badoo.automation.deviceserver.agent.apps
 
-import com.badoo.automation.deviceserver.agent.AgentErrorCode
-import com.badoo.automation.deviceserver.agent.AgentException
+import com.badoo.automation.deviceserver.errors.AgentErrorCode
+import com.badoo.automation.deviceserver.errors.AgentException
 import com.badoo.automation.deviceserver.agent.LeaseTarget
 import com.badoo.automation.deviceserver.agent.PlistJson
-import com.badoo.automation.deviceserver.agent.invalidArgument
+import com.badoo.automation.deviceserver.errors.invalidArgument
 import com.badoo.automation.deviceserver.agent.observe.CrashReport
 import com.badoo.automation.deviceserver.agent.observe.CrashReports
 import com.badoo.automation.deviceserver.command.IShellCommand

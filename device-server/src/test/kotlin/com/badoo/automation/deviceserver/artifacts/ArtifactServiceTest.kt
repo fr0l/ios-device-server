@@ -1,7 +1,7 @@
 package com.badoo.automation.deviceserver.artifacts
 
-import com.badoo.automation.deviceserver.agent.AgentErrorCode
-import com.badoo.automation.deviceserver.agent.AgentException
+import com.badoo.automation.deviceserver.errors.AgentErrorCode
+import com.badoo.automation.deviceserver.errors.AgentException
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -173,5 +173,35 @@ class ArtifactServiceTest {
     private fun assertCode(code: AgentErrorCode, block: () -> Unit) {
         val e = runCatching(block).exceptionOrNull()
         assertTrue("expected $code, got $e", e is AgentException && e.errorCode == code)
+    }
+
+    @Test
+    fun malformedPublishedChecksumFailsClosed() {
+        publishedSha = "not-a-sha"
+
+        assertCode(AgentErrorCode.ArtifactChecksumMismatch) { service.fetch(AppSource(teamcityBuildId = 42)) }
+    }
+
+    @Test
+    fun callerWaitingOnAnotherLoadChecksItsOwnSha() {
+        val release = java.util.concurrent.CountDownLatch(1)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        val slow = ArtifactService(
+            TeamCityConfig(url = server.url("/").toString(), buildTypes = mapOf("App_Sim" to BuildTypeConfig())),
+            TeamCityClient(server.url("/").toString(), token = { "t" }, policy = AllowedHostsPolicy(listOf(server.hostName))),
+            ArtifactCache(File(tmp.root, "cache3"), Long.MAX_VALUE, Clock.systemUTC()),
+            { _, into -> release.await(); File(into, "My.app").mkdirs(); AppMetadata("com.example.app", null, null, "My.app") },
+            1_000_000
+        )
+        val leader = pool.submit<InstallableApp> { slow.fetch(AppSource(teamcityBuildId = 42)) }
+        Thread.sleep(300)
+        val follower = pool.submit<Throwable?> { runCatching { slow.fetch(AppSource(teamcityBuildId = 42, sha256 = "d".repeat(64))) }.exceptionOrNull() }
+        Thread.sleep(300)
+        release.countDown()
+
+        leader.get()
+        val e = follower.get() as AgentException
+        assertEquals(AgentErrorCode.ArtifactChecksumMismatch, e.errorCode)
+        pool.shutdown()
     }
 }

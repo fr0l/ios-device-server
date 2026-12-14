@@ -1,6 +1,6 @@
 package com.badoo.automation.deviceserver.agent.observe
 
-import com.badoo.automation.deviceserver.agent.AgentException
+import com.badoo.automation.deviceserver.errors.AgentException
 import com.badoo.automation.deviceserver.agent.LeaseTarget
 import com.badoo.automation.deviceserver.command.CommandResult
 import com.badoo.automation.deviceserver.command.IShellCommand

@@ -1,7 +1,7 @@
 package com.badoo.automation.deviceserver.artifacts
 
-import com.badoo.automation.deviceserver.agent.AgentErrorCode
-import com.badoo.automation.deviceserver.agent.AgentException
+import com.badoo.automation.deviceserver.errors.AgentErrorCode
+import com.badoo.automation.deviceserver.errors.AgentException
 import com.badoo.automation.deviceserver.agent.FakeShell
 import com.badoo.automation.deviceserver.command.CommandResult
 import org.junit.Assert.assertEquals
@@ -111,5 +111,29 @@ class AppArchiveExtractorTest {
     private fun assertCode(code: AgentErrorCode, block: () -> Unit) {
         val e = runCatching(block).exceptionOrNull()
         assertTrue("expected $code, got $e", e is AgentException && e.errorCode == code)
+    }
+
+    @Test
+    fun chainedSymlinksLeavingTheRootAreRejected() {
+        shell.onCallFirst("/usr/bin/ditto") { cmd ->
+            val into = File(cmd[4]).toPath()
+            java.nio.file.Files.createDirectories(into.resolve("My.app/d"))
+            java.nio.file.Files.createSymbolicLink(into.resolve("My.app/d/s"), java.nio.file.Path.of(".."))
+            java.nio.file.Files.createSymbolicLink(into.resolve("My.app/d/y"), java.nio.file.Path.of("s/../.."))
+            CommandResult("", "", 0, pid = 1)
+        }
+
+        assertCode(AgentErrorCode.NotSimulatorBuild) { extractor.extract(zip("My.app/Info.plist" to "p"), File(tmp.root, "x")) }
+    }
+
+    @Test
+    fun realExtractedSizeIsChecked() {
+        shell.onCallFirst("/usr/bin/ditto") { cmd ->
+            File(cmd[4], "My.app").mkdirs()
+            File(cmd[4], "My.app/big").writeBytes(ByteArray(2_000_000))
+            CommandResult("", "", 0, pid = 1)
+        }
+
+        assertCode(AgentErrorCode.ArtifactTooLarge) { extractor.extract(zip("My.app/Info.plist" to "p"), File(tmp.root, "x")) }
     }
 }

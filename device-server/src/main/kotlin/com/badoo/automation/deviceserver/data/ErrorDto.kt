@@ -1,6 +1,6 @@
 package com.badoo.automation.deviceserver.data
 
-import com.badoo.automation.deviceserver.agent.AgentException
+import com.badoo.automation.deviceserver.errors.AgentException
 import com.badoo.automation.deviceserver.host.management.errors.DeviceNotFoundException
 import com.badoo.automation.deviceserver.host.pool.LeaseExpiredException
 import com.badoo.automation.deviceserver.host.pool.PoolNotReadyException

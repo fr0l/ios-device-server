@@ -1,7 +1,7 @@
 package com.badoo.automation.deviceserver.artifacts
 
-import com.badoo.automation.deviceserver.agent.AgentErrorCode
-import com.badoo.automation.deviceserver.agent.AgentException
+import com.badoo.automation.deviceserver.errors.AgentErrorCode
+import com.badoo.automation.deviceserver.errors.AgentException
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.After

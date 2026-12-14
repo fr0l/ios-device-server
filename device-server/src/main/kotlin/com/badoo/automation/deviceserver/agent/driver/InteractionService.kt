@@ -1,10 +1,10 @@
 package com.badoo.automation.deviceserver.agent.driver
 
 import com.badoo.automation.deviceserver.JsonMapper
-import com.badoo.automation.deviceserver.agent.AgentErrorCode
-import com.badoo.automation.deviceserver.agent.AgentException
+import com.badoo.automation.deviceserver.errors.AgentErrorCode
+import com.badoo.automation.deviceserver.errors.AgentException
 import com.badoo.automation.deviceserver.agent.LeaseTarget
-import com.badoo.automation.deviceserver.agent.invalidArgument
+import com.badoo.automation.deviceserver.errors.invalidArgument
 import com.fasterxml.jackson.databind.JsonNode
 import java.time.Duration
 
@@ -99,8 +99,13 @@ class InteractionService(
     fun perform(target: LeaseTarget, request: PerformRequest): PerformResult {
         if (request.actions.size !in 1..MAX_ACTIONS) invalidArgument("actions must hold 1 to $MAX_ACTIONS items")
         val steps = mutableListOf<StepResult>()
+        val deadline = nanoTime() + MAX_PERFORM.toNanos()
         for ((step, action) in request.actions.withIndex()) {
             val name = action.path("action").asText("")
+            if (nanoTime() >= deadline) {
+                steps += StepResult(step, name, ok = false, ms = 0, error = StepError(AgentErrorCode.Timeout.code, "perform exceeded ${MAX_PERFORM.seconds} s"))
+                break
+            }
             val started = nanoTime()
             val outcome = runCatching { runAction(target, name, action) }
             val ms = Duration.ofNanos(nanoTime() - started).toMillis()
@@ -171,6 +176,9 @@ class InteractionService(
     private fun scroll(driver: UiDriver, request: ScrollRequest, knownRoot: UiElement? = null) {
         if (request.amount <= 0.0 || request.amount > 1.0) invalidArgument("amount must be in (0, 1]")
         val screen = (knownRoot ?: driver.tree()).frame
+        if (screen.width < 2 || screen.height < 2) {
+            throw AgentException(AgentErrorCode.DriverError, "No foreground app to scroll (screen frame ${screen.width}x${screen.height})")
+        }
         val from = request.from ?: screen.center
         val dy = screen.height * request.amount
         val dx = screen.width * request.amount
@@ -199,6 +207,7 @@ class InteractionService(
         const val DEFAULT_LONG_PRESS_MS = 1000L
         val MAX_LONG_PRESS: Duration = Duration.ofSeconds(10)
         val SCROLL_SEARCH: Duration = Duration.ofSeconds(10)
+        val MAX_PERFORM: Duration = Duration.ofSeconds(120)
         val SCROLL_DURATION: Duration = Duration.ofMillis(300)
         // XCUIKeyboardKey values that typeText turns into key presses
         val KEYS = mapOf(

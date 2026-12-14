@@ -1,7 +1,7 @@
 package com.badoo.automation.deviceserver.agent.apps
 
-import com.badoo.automation.deviceserver.agent.AgentErrorCode
-import com.badoo.automation.deviceserver.agent.AgentException
+import com.badoo.automation.deviceserver.errors.AgentErrorCode
+import com.badoo.automation.deviceserver.errors.AgentException
 import com.badoo.automation.deviceserver.agent.LeaseTarget
 import com.badoo.automation.deviceserver.artifacts.AppSource
 import com.badoo.automation.deviceserver.artifacts.InstallableApp

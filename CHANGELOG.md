@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased — agent API (contract v1)
+
+- Agent API on simulator leases, every response tagged `X-Agent-Api-Version: 1`. Errors keep the `error` envelope and
+  add a stable `code` (`selector_not_found`, `driver_unavailable`, `artifact_checksum_mismatch`, …) and `details`.
+- Apps: `GET /devices/{ref}/apps` (with pids), `POST .../apps/install` (TeamCity build id or artifact URL, sha256),
+  `.../apps/launch` (mode, env, args; reports a crash on launch), `.../apps/terminate`, `DELETE .../apps/{bundle_id}`.
+  `POST /devices` takes optional `app` and `launch`, so one call returns a lease with the app running; a failed
+  install releases the lease.
+- TeamCity artifacts: `GET /artifacts/teamcity/{build_id}`, `POST /artifacts/prefetch`. New `artifacts` config block:
+  TeamCity URL, build configuration allowlist with an app pattern per configuration, cache and size caps. The token
+  comes from `TEAMCITY_TOKEN` or `token_file` and goes to the TeamCity host only; redirects elsewhere are refused.
+  Downloads are sha256-checked (request value, else the published `.sha256`) and cached by content on the host;
+  archive entries are validated before extraction.
+- Observation without a driver: `GET .../screenshot` (`simctl io`), `POST .../recordings` and `.../recordings/{id}/stop`
+  (`simctl io recordVideo`), `GET .../artifacts/{name}` (kept 3 days, also after the lease), `GET .../app_log`,
+  `GET .../syslog/tail`, `GET .../crash_logs` (parses `.ips` reports).
+- UI interaction through DeviceAgent: `GET .../ui/tree` (compact text or JSON), `POST .../ui/{tap,long_press,type,
+  set_value,press_key,swipe,scroll,wait_for,perform}` with identifier/label/type selectors.
+- Pools take `"profile": "interactive"` (driver started and checked before hand-out, as `use_wda: true`) or `"tests"`.
+
 ## Unreleased — native build and dependency upgrades
 
 - The native executable writes rolling plain-text and JSON (logstash) logs: reflection metadata now covers

@@ -1,11 +1,12 @@
 package com.badoo.automation.deviceserver.agent.observe
 
-import com.badoo.automation.deviceserver.agent.AgentErrorCode
-import com.badoo.automation.deviceserver.agent.AgentException
+import com.badoo.automation.deviceserver.errors.AgentErrorCode
+import com.badoo.automation.deviceserver.errors.AgentException
 import com.badoo.automation.deviceserver.agent.LeaseTarget
-import com.badoo.automation.deviceserver.agent.invalidArgument
+import com.badoo.automation.deviceserver.errors.invalidArgument
 import com.badoo.automation.deviceserver.command.IShellCommand
 import com.badoo.automation.deviceserver.data.DeviceRef
+import com.badoo.automation.deviceserver.util.Posix
 import com.fasterxml.jackson.annotation.JsonProperty
 import org.slf4j.LoggerFactory
 import java.io.File
@@ -22,7 +23,8 @@ class VideoRecordings(
     private val shell: IShellCommand,
     private val store: ArtifactStore,
     private val clock: Clock,
-    private val scheduler: ScheduledExecutorService
+    private val scheduler: ScheduledExecutorService,
+    private val interrupt: (pid: Long) -> Unit = { pid -> Posix.kill(pid.toInt(), Posix.SIGINT) }
 ) {
     data class Started(
         @get:JsonProperty("recording_id") val recordingId: String,
@@ -67,14 +69,14 @@ class VideoRecordings(
         val recording = recordings[recordingId]?.takeIf { it.ref == ref }
             ?: throw AgentException(AgentErrorCode.NotFound, "Recording $recordingId of $ref not found")
         recording.cap?.cancel(false)
-        return finish(recording)
+        return finish(recording).also { recordings.remove(recordingId) }
     }
 
     private fun finish(recording: Recording): Stopped = synchronized(recording) {
         recording.result?.let { return it }
         val pid = recording.process.pid()
-        // recordVideo writes the mp4 trailer only on SIGINT
-        shell.exec(listOf("/bin/kill", "-INT", "$pid"), returnFailure = true)
+        // recordVideo writes the mp4 trailer only on SIGINT; an exited one may have handed its pid on
+        if (recording.process.isAlive) interrupt(pid)
         if (!recording.process.waitFor(STOP_TIMEOUT.seconds, TimeUnit.SECONDS)) {
             logger.warn("recordVideo pid $pid did not stop in ${STOP_TIMEOUT.seconds} s; killing it")
             recording.process.destroyForcibly()

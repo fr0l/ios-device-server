@@ -1,4 +1,4 @@
-package com.badoo.automation.deviceserver.agent
+package com.badoo.automation.deviceserver.errors
 
 /** Typed error of the agent API; [code] is the stable value clients switch on. */
 enum class AgentErrorCode(val code: String, val httpStatus: Int) {
@@ -7,7 +7,7 @@ enum class AgentErrorCode(val code: String, val httpStatus: Int) {
     DriverUnavailable("driver_unavailable", 503),
     DriverError("driver_error", 502),
     SelectorNotFound("selector_not_found", 404),
-    Timeout("timeout", 408),
+    Timeout("timeout", 504),
     InvalidArgument("invalid_argument", 422),
     UnsupportedKey("unsupported_key", 422),
     ArtifactSourceNotAllowed("artifact_source_not_allowed", 403),
@@ -27,4 +27,4 @@ class AgentException(
     cause: Throwable? = null
 ) : RuntimeException(message, cause)
 
-internal fun invalidArgument(message: String): Nothing = throw AgentException(AgentErrorCode.InvalidArgument, message)
+fun invalidArgument(message: String): Nothing = throw AgentException(AgentErrorCode.InvalidArgument, message)

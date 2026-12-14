@@ -1,7 +1,7 @@
 package com.badoo.automation.deviceserver.agent.driver
 
-import com.badoo.automation.deviceserver.agent.AgentErrorCode
-import com.badoo.automation.deviceserver.agent.AgentException
+import com.badoo.automation.deviceserver.errors.AgentErrorCode
+import com.badoo.automation.deviceserver.errors.AgentException
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import okhttp3.HttpUrl
@@ -40,14 +40,19 @@ class DeviceAgentDriver(endpoint: URI, http: OkHttpClient) : UiDriver {
         call(post("1.0/home", emptyMap<String, Any>()))
     }
 
+    // The driver's error text may echo typed text, so it goes to details (returned) and never into the logged message.
     private fun gesture(name: String, options: Map<String, Any>, specifiers: Map<String, Any>) {
         val reply = call(post("1.0/gesture", mapOf("gesture" to name, "options" to options, "specifiers" to specifiers)))
-        reply.get("error")?.asText()?.let { throw AgentException(AgentErrorCode.DriverError, "DeviceAgent $name failed: $it") }
+        reply.get("error")?.asText()?.let {
+            throw AgentException(AgentErrorCode.DriverError, "DeviceAgent $name failed", mapOf("driver_error" to it))
+        }
     }
 
-    private fun get(path: String) = Request.Builder().url(base.resolve(path)!!).get().build()
+    private fun url(path: String): HttpUrl = checkNotNull(base.resolve(path)) { "Bad driver path $path" }
 
-    private fun post(path: String, body: Any) = Request.Builder().url(base.resolve(path)!!)
+    private fun get(path: String) = Request.Builder().url(url(path)).get().build()
+
+    private fun post(path: String, body: Any) = Request.Builder().url(url(path))
         .post(mapper.writeValueAsString(body).toRequestBody(JSON)).build()
 
     private fun call(request: Request): JsonNode {
@@ -55,7 +60,9 @@ class DeviceAgentDriver(endpoint: URI, http: OkHttpClient) : UiDriver {
             client.newCall(request).execute().use { response ->
                 val body = response.body.string()
                 if (!response.isSuccessful) {
-                    throw AgentException(AgentErrorCode.DriverError, "DeviceAgent answered HTTP ${response.code}: ${body.take(MAX_ERROR)}")
+                    throw AgentException(
+                        AgentErrorCode.DriverError, "DeviceAgent answered HTTP ${response.code}", mapOf("driver_error" to body.take(MAX_ERROR))
+                    )
                 }
                 return mapper.readTree(body)
             }

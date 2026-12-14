@@ -1,6 +1,7 @@
 package com.badoo.automation.deviceserver.agent
 
 import com.badoo.automation.deviceserver.JsonMapper
+import com.badoo.automation.deviceserver.errors.invalidArgument
 import com.badoo.automation.deviceserver.agent.apps.AppService
 import com.badoo.automation.deviceserver.agent.driver.KeyRequest
 import com.badoo.automation.deviceserver.agent.driver.OkResult
@@ -17,6 +18,7 @@ import com.badoo.automation.deviceserver.agent.observe.parseSince
 import com.badoo.automation.deviceserver.artifacts.AppSource
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.JsonNode
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -193,7 +195,7 @@ private suspend inline fun <reified T : Any> ApplicationCall.interact(agent: Age
 private suspend inline fun <reified T> ApplicationCall.body(): T {
     val node = try {
         withContext(Dispatchers.IO) { mapper.readTree(request.receiveChannel().toInputStream()) }
-    } catch (e: Exception) {
+    } catch (e: JsonProcessingException) {
         invalidArgument("Request body is not valid JSON")
     }
     return if (T::class == JsonNode::class) node as T else parse(node)

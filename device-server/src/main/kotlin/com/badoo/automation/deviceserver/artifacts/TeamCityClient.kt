@@ -1,7 +1,7 @@
 package com.badoo.automation.deviceserver.artifacts
 
-import com.badoo.automation.deviceserver.agent.AgentErrorCode
-import com.badoo.automation.deviceserver.agent.AgentException
+import com.badoo.automation.deviceserver.errors.AgentErrorCode
+import com.badoo.automation.deviceserver.errors.AgentException
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
@@ -46,7 +46,7 @@ class TeamCityClient(
             val request = chain.request()
             policy.check(request.url.toUri())
             val builder = request.newBuilder().removeHeader("Authorization")
-            if (request.url.host == base.host && request.url.port == base.port) {
+            if (request.url.scheme == base.scheme && request.url.host == base.host && request.url.port == base.port) {
                 token()?.let { builder.header("Authorization", "Bearer $it") }
             }
             chain.proceed(builder.build())
