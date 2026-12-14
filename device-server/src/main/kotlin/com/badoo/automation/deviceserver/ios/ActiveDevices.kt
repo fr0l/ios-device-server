@@ -165,6 +165,9 @@ class ActiveDevices(
             true
         } catch (e: DeviceNotFoundException) {
             false // also LeaseExpiredException: kept registered for 410 answers, but no longer counted
+        } catch (e: RuntimeException) {
+            logger.warn("Counting lease ${entry.ref} against the quota: its state is unknown", e)
+            true
         }
 
     fun getUserDeviceRefs(userId: String): List<DeviceRef> {

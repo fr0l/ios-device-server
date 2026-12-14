@@ -9,7 +9,10 @@ import com.fasterxml.jackson.annotation.JsonProperty
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class AuthConfig(
-    /** When false, a request without a token runs as the anonymous principal. A wrong token is rejected either way. */
+    /**
+     * When false, a request without a known token runs as the anonymous principal, so legacy clients that send
+     * arbitrary tokens keep working during a rollout. When true, such a request gets 401.
+     */
     val required: Boolean = true,
 
     /** JSON file with hashed tokens, readable by the server's user only (0600). */

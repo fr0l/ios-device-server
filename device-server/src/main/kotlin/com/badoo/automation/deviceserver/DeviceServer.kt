@@ -191,6 +191,7 @@ fun Application.module() {
                 call.respond(code, statusController.getServerStatus(startTime))
             }
             get("config") {
+                call.requireScope(Scope.ADMIN)
                 call.respond(config)
             }
             // Always 200: the verdict is in the body, so a failing host still reports why.

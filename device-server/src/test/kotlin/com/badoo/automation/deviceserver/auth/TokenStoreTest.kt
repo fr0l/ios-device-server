@@ -34,6 +34,16 @@ class TokenStoreTest {
     }
 
     @Test
+    fun severalHashesOfOnePrincipalOverlapDuringRotation() {
+        val hashes = listOf("old", "new").joinToString(",") { "\"${TokenStore.sha256Hex(it)}\"" }
+        val file = tokensFile("""{"principals":[{"name":"ci","token_sha256":[$hashes],"scopes":["lease"]}]}""")
+        val store = TokenStore(file, 3)
+
+        assertEquals("ci", store.principalFor("old")?.name)
+        assertEquals("ci", store.principalFor("new")?.name)
+    }
+
+    @Test
     fun appliesDefaultQuota() {
         val file = tokensFile("""{"principals":[${entry("agent", "secret-2", "\"lease\"")}]}""")
 

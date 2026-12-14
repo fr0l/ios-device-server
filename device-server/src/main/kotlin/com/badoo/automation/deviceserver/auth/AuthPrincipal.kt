@@ -10,7 +10,7 @@ data class AuthPrincipal(
 
     fun has(scope: Scope): Boolean = isAdmin || scope in scopes
 
-    fun require(scope: Scope) {
+    fun requireScope(scope: Scope) {
         if (!has(scope)) {
             throw ForbiddenException("Principal \"$name\" lacks the \"${scope.id}\" scope")
         }

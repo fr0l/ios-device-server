@@ -68,7 +68,7 @@ class AuthenticatorTest {
     fun adminImpliesEveryScope() {
         val admin = AuthPrincipal("ops", setOf(Scope.ADMIN), null)
 
-        Scope.entries.forEach { admin.require(it) }
-        assertFailsWith<ForbiddenException> { agent.require(Scope.ADMIN) }
+        Scope.entries.forEach { admin.requireScope(it) }
+        assertFailsWith<ForbiddenException> { agent.requireScope(Scope.ADMIN) }
     }
 }

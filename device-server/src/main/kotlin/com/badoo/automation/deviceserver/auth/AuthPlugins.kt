@@ -27,7 +27,10 @@ val BearerAuthentication = createApplicationPlugin("BearerAuthentication", ::Bea
         if (call.request.httpMethod == HttpMethod.Get && call.request.path().trimEnd('/') in OPEN_GET_PATHS) {
             return@onCall
         }
-        call.attributes.put(PrincipalKey, authenticator.authenticate(call.request.headers[HttpHeaders.Authorization]))
+        val principal = authenticator.authenticate(call.request.headers[HttpHeaders.Authorization])
+        call.attributes.put(PrincipalKey, principal)
+        // A principal without scopes may do nothing, not even read routes that check no scope
+        if (principal.scopes.isEmpty()) throw ForbiddenException("Principal \"${principal.name}\" has no scopes")
     }
 }
 
@@ -36,15 +39,15 @@ fun ApplicationCall.authPrincipal(): AuthPrincipal =
 
 internal fun ApplicationCall.authPrincipalOrNull(): AuthPrincipal? = attributes.getOrNull(PrincipalKey)
 
-fun ApplicationCall.requireScope(scope: Scope) = authPrincipal().require(scope)
+fun ApplicationCall.requireScope(scope: Scope) = authPrincipal().requireScope(scope)
 
 class RequireScopeConfig {
-    var scope: Scope = Scope.LEASE
+    var scope: Scope? = null
 }
 
 /** Every route below the one it is installed in needs [RequireScopeConfig.scope]. */
 val RequireScope = createRouteScopedPlugin("RequireScope", ::RequireScopeConfig) {
-    val scope = pluginConfig.scope
+    val scope = checkNotNull(pluginConfig.scope) { "RequireScope needs a scope" }
     onCall { call -> call.requireScope(scope) }
 }
 

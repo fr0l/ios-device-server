@@ -60,6 +60,15 @@ class SafeZipExtractorTest {
     }
 
     @Test
+    fun rejectsFileWhereDirectoryIsNeeded() {
+        val destination = File(tmp.root, "out")
+
+        assertFailsWith<UnsafeArchiveException> {
+            SafeZipExtractor.extract(zip("a" to "file", "a/b" to "x"), destination, 1_000)
+        }
+    }
+
+    @Test
     fun rejectsTooManyEntries() {
         val destination = File(tmp.root, "out")
 

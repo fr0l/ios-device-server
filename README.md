@@ -90,7 +90,8 @@ With it, requests send `Authorization: Bearer <token>`; `GET /status`, `/status/
 ```
 
 The tokens file holds token hashes, never tokens, and must be readable by the server's user only (`chmod 600`).
-The server re-reads it when it changes, so tokens rotate without a restart.
+The server re-reads it when it changes, so tokens rotate without a restart; `token_sha256` may also be a list, so
+an old and a new token work side by side during a rotation.
 
 ```json
 {
@@ -110,16 +111,17 @@ printf %s "$token" | shasum -a 256
 |---|---|
 | `lease` | create, list, drive and release its own leases (`/devices/**`) |
 | `tests` | test runs |
-| `admin` | everything, including other principals' leases, `POST /quitquitquit`, `POST`/`DELETE /pool`, `deploy_app`, `reset_app_bundle_cache`, `DELETE /devices/{ref}/force` |
+| `admin` | everything, including other principals' leases, `GET /status/config`, `POST /quitquitquit`, `POST`/`DELETE /pool`, `deploy_app`, `reset_app_bundle_cache`, `DELETE /devices/{ref}/force` |
 
-A lease belongs to the principal that created it; others get 403. `DELETE /devices` releases the caller's leases only.
+A principal without scopes gets 403 everywhere. A lease belongs to the principal that created it; others get 403. `DELETE /devices` releases the caller's leases only.
 A principal holding `lease_quota` live leases gets 429 on the next create. During a rollout, `"required": false`
 lets requests without a valid token run as `anonymous` with `anonymous_scopes` (default `["lease"]`).
 
 Mutating calls and rejected calls are logged by the `audit` logger with principal, method, path, lease, status and
 client IP. Route it to its own appender in the logback config to keep the events apart.
 
-`deploy_app` downloads only from `artifacts.allowed_hosts` (absent: any http(s) host) and checks every redirect,
+`deploy_app` downloads only from `artifacts.allowed_hosts` (absent: any http(s) host except loopback and
+link-local addresses) and checks every redirect,
 caps download and unzipped size, and accepts an optional `"sha256"` that the archive must match (422 otherwise).
 
 Ruby sample

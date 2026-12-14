@@ -98,9 +98,9 @@ class ApplicationBundle(
         try {
             openFollowingRedirects(appUrl).use { response ->
                 if (response.code != 200) {
-                    val message = "Unable to download binary from $appUrl. Response code: ${response.code}. Body: ${response.peekBody(1024).string()}"
-                    logger.error(marker, message)
-                    throw IOException(message)
+                    // The body stays in the log: the exception message goes back to the client
+                    logger.error(marker, "Unable to download binary from $appUrl. Response code: ${response.code}. Body: ${response.peekBody(1024).string()}")
+                    throw IOException("Unable to download binary from $appUrl. Response code: ${response.code}")
                 }
 
                 val contentLength = response.body.contentLength()
@@ -110,7 +110,11 @@ class ApplicationBundle(
 
                 val digest = MessageDigest.getInstance("SHA-256")
                 val downloadLength = DigestInputStream(response.body.byteStream(), digest).use { input ->
-                    bundleZip.outputStream().use { output -> copyLimited(input, output) }
+                    bundleZip.outputStream().use { output ->
+                        copyAtMost(input, output, policy.maxDownloadBytes) {
+                            ArtifactRejectedException("Artifact is over the artifacts.max_download_bytes limit")
+                        }
+                    }
                 }
 
                 if (contentLength > 0 && downloadLength != contentLength) {
@@ -146,20 +150,6 @@ class ApplicationBundle(
             current = next
         }
         throw IOException("More than $MAX_REDIRECTS redirects from $url")
-    }
-
-    private fun copyLimited(input: java.io.InputStream, output: java.io.OutputStream): Long {
-        val buffer = ByteArray(64 * 1024)
-        var copied = 0L
-        while (true) {
-            val read = input.read(buffer)
-            if (read < 0) return copied
-            copied += read
-            if (copied > policy.maxDownloadBytes) {
-                throw ArtifactRejectedException("Artifact is over the artifacts.max_download_bytes limit")
-            }
-            output.write(buffer, 0, read)
-        }
     }
 
     private companion object {

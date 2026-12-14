@@ -383,8 +383,10 @@ class DeviceManager(
     @Synchronized
     fun deployApplication(dto: AppBundleDeployDto): String {
         val appBundle = ApplicationBundle(URI(dto.appUrl).toURL(), artifactPolicy, appConfig.appBundleCachePath, dto.sha256)
+        // Checked here too, so the cache shortcut below cannot skip the policy
         artifactPolicy.check(appBundle.appUrl)
-        deployedSha256[dto.appUrl]?.let { deployed ->
+        val key = appBundle.appUrl.toExternalForm()
+        deployedSha256[key]?.let { deployed ->
             val sameContent = dto.sha256 == null || dto.sha256.equals(deployed, ignoreCase = true)
             if (sameContent && nodes.all { it.isApplicationDeployed(appBundle) }) {
                 logger.debug("Application ${dto.appUrl} is already deployed on all nodes. Skipping deployment.")
@@ -399,7 +401,7 @@ class DeviceManager(
 
         nodes.forEach { it.deployApplication(appBundle) }
         val sha256 = checkNotNull(appBundle.sha256) { "Downloaded bundle has no sha256" }
-        deployedSha256[dto.appUrl] = sha256
+        deployedSha256[key] = sha256
 
         logger.debug(marker, "Successfully deployed application ${dto.appUrl}")
         return sha256

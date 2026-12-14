@@ -1,8 +1,6 @@
 package com.badoo.automation.deviceserver.host.management
 
 import java.io.File
-import java.io.InputStream
-import java.io.OutputStream
 import java.util.zip.ZipFile
 
 /** The archive tries to write outside its destination, or expands beyond the limits: HTTP 422. */
@@ -21,6 +19,7 @@ object SafeZipExtractor {
             destination.mkdirs()
             var written = 0L
             ZipFile(zipFile).use { zip ->
+                if (zip.size() > maxEntries) throw UnsafeArchiveException("Archive has more than $maxEntries entries")
                 zip.entries().asSequence().forEachIndexed { index, entry ->
                     if (index >= maxEntries) throw UnsafeArchiveException("Archive has more than $maxEntries entries")
 
@@ -33,10 +32,14 @@ object SafeZipExtractor {
                     if (entry.isDirectory) {
                         file.mkdirs()
                     } else {
-                        file.parentFile.mkdirs()
+                        if (!file.parentFile.isDirectory && !file.parentFile.mkdirs()) {
+                            throw UnsafeArchiveException("Archive entry \"${entry.name}\" needs a directory where a file is")
+                        }
                         zip.getInputStream(entry).use { input ->
                             file.outputStream().use { output ->
-                                written += copyLimited(input, output, maxExtractedBytes - written)
+                                written += copyAtMost(input, output, maxExtractedBytes - written) {
+                                    UnsafeArchiveException("Archive expands beyond the artifacts.max_extracted_bytes limit")
+                                }
                             }
                         }
                     }
@@ -45,18 +48,6 @@ object SafeZipExtractor {
         } catch (e: Exception) {
             destination.deleteRecursively()
             throw e
-        }
-    }
-
-    private fun copyLimited(input: InputStream, output: OutputStream, remaining: Long): Long {
-        val buffer = ByteArray(64 * 1024)
-        var copied = 0L
-        while (true) {
-            val read = input.read(buffer)
-            if (read < 0) return copied
-            copied += read
-            if (copied > remaining) throw UnsafeArchiveException("Archive expands beyond the artifacts.max_extracted_bytes limit")
-            output.write(buffer, 0, read)
         }
     }
 }

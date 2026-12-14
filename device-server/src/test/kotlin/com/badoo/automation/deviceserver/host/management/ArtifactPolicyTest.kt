@@ -48,8 +48,16 @@ class ArtifactPolicyTest {
     fun withoutAllowlistAnyHttpHostIsAllowed() {
         val open = ArtifactPolicy(ArtifactsConfig())
 
-        open.check(url("https://anywhere.example.com/a.zip"))
+        open.check(url("https://93.184.216.34/a.zip"))
         assertFailsWith<ArtifactRejectedException> { open.check(url("file:///tmp/a.zip")) }
+        assertFailsWith<ArtifactRejectedException> { open.check(url("http://127.0.0.1:4567/quitquitquit")) }
+        assertFailsWith<ArtifactRejectedException> { open.check(url("http://169.254.169.254/latest/meta-data")) }
+    }
+
+    @Test
+    fun rootPrefixAllowsAnyPath() {
+        ArtifactPolicy(ArtifactsConfig(allowedHosts = listOf("ci.example.com"), allowedPathPrefixes = listOf("/")))
+            .check(url("https://ci.example.com/any/a.zip"))
     }
 
     @Test

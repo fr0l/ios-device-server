@@ -30,8 +30,9 @@ class AuthPluginsTest {
     private val bob = AuthPrincipal("bob", setOf(Scope.LEASE), 3)
     private val ops = AuthPrincipal("ops", setOf(Scope.ADMIN), null)
     private val reader = AuthPrincipal("reader", setOf(Scope.TESTS), 3)
+    private val nobody = AuthPrincipal("nobody", emptySet(), 3)
     private val store: TokenStore = mock<TokenStore>().also { store ->
-        listOf(alice, bob, ops, reader).forEach { whenever(store.principalFor("${it.name}-token")).thenReturn(it) }
+        listOf(alice, bob, ops, reader, nobody).forEach { whenever(store.principalFor("${it.name}-token")).thenReturn(it) }
     }
     private val owners = mapOf("lease-1" to "alice")
 
@@ -83,6 +84,12 @@ class AuthPluginsTest {
         assertEquals(HttpStatusCode.Unauthorized, get("/status/config", "wrong").status)
         assertEquals(HttpStatusCode.Unauthorized, get("/unknown-route", null).status)
         assertEquals("alice", get("/status/config", "alice-token").bodyAsText())
+    }
+
+    @Test
+    fun principalWithoutScopesIsForbiddenEverywhere() = app {
+        assertEquals(HttpStatusCode.Forbidden, get("/status/config", "nobody-token").status)
+        assertEquals(HttpStatusCode.OK, get("/status", "nobody-token").status)
     }
 
     @Test

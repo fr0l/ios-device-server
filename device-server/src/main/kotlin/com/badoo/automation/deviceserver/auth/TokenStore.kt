@@ -1,6 +1,7 @@
 package com.badoo.automation.deviceserver.auth
 
 import com.badoo.automation.deviceserver.JsonMapper
+import com.fasterxml.jackson.annotation.JsonFormat
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.annotation.JsonProperty
 import org.slf4j.LoggerFactory
@@ -36,14 +37,21 @@ class TokenStore(private val file: File, private val defaultLeaseQuota: Int) {
             null
         }
 
+    @Volatile
+    private var failedModifiedAt: Long? = null
+
     private fun reloadIfChanged() {
-        if (file.lastModified() == snapshot.modifiedAt) return
+        val modifiedAt = file.lastModified()
+        if (modifiedAt == snapshot.modifiedAt || modifiedAt == failedModifiedAt) return
         synchronized(this) {
-            if (file.lastModified() == snapshot.modifiedAt) return
+            if (modifiedAt == snapshot.modifiedAt || modifiedAt == failedModifiedAt) return
             try {
                 snapshot = load()
+                failedModifiedAt = null
                 logger.info("Reloaded ${snapshot.principals.size} principals from ${file.path}")
             } catch (e: RuntimeException) {
+                // Not retried until the file changes again, so a broken file costs one read, not one per request
+                failedModifiedAt = modifiedAt
                 logger.error("Keeping the previous tokens: ${file.path} is invalid. ${e.message}")
             }
         }
@@ -63,17 +71,22 @@ class TokenStore(private val file: File, private val defaultLeaseQuota: Int) {
             throw IllegalStateException("Tokens file ${file.path} is not valid JSON: ${e.message}", e)
         }
 
-        val principals = dto.principals.map { entry -> entry.tokenSha256.lowercase() to toPrincipal(entry) }
-        check(principals.map { it.second.name }.toSet().size == principals.size) { "Tokens file has duplicate names" }
-        check(principals.map { it.first }.toSet().size == principals.size) { "Tokens file has duplicate token hashes" }
-        return Snapshot(modifiedAt, principals.toMap())
+        val principals = dto.principals.map(::toPrincipal)
+        check(principals.map { it.name }.toSet().size == principals.size) { "Tokens file has duplicate names" }
+        val byHash = dto.principals.zip(principals).flatMap { (entry, principal) ->
+            entry.tokenSha256.map { it.lowercase() to principal }
+        }
+        check(byHash.map { it.first }.toSet().size == byHash.size) { "Tokens file has duplicate token hashes" }
+        return Snapshot(modifiedAt, byHash.toMap())
     }
 
     private fun toPrincipal(entry: TokenEntryDto): AuthPrincipal {
         check(entry.name.isNotBlank() && entry.name != AuthPrincipal.ANONYMOUS_NAME) {
             "Principal name \"${entry.name}\" is empty or reserved"
         }
-        check(SHA256_HEX.matches(entry.tokenSha256)) { "Principal \"${entry.name}\": token_sha256 is not 64 hex digits" }
+        check(entry.tokenSha256.isNotEmpty() && entry.tokenSha256.all(SHA256_HEX::matches)) {
+            "Principal \"${entry.name}\": token_sha256 is not 64 hex digits"
+        }
         check(entry.leaseQuota == null || entry.leaseQuota >= 0) { "Principal \"${entry.name}\": negative lease_quota" }
         val scopes = try {
             entry.scopes.map(Scope::parse).toSet()
@@ -89,7 +102,10 @@ class TokenStore(private val file: File, private val defaultLeaseQuota: Int) {
     @JsonIgnoreProperties(ignoreUnknown = true)
     private data class TokenEntryDto(
         val name: String,
-        @JsonProperty("token_sha256") val tokenSha256: String,
+        /** One hash, or several so that an old and a new token overlap during rotation. */
+        @JsonProperty("token_sha256")
+        @JsonFormat(with = [JsonFormat.Feature.ACCEPT_SINGLE_VALUE_AS_ARRAY])
+        val tokenSha256: List<String>,
         val scopes: List<String> = emptyList(),
         @JsonProperty("lease_quota") val leaseQuota: Int? = null
     )
@@ -101,7 +117,7 @@ class TokenStore(private val file: File, private val defaultLeaseQuota: Int) {
             PosixFilePermission.OTHERS_READ, PosixFilePermission.OTHERS_WRITE, PosixFilePermission.OTHERS_EXECUTE
         )
 
-        fun sha256Hex(value: String): String =
+        internal fun sha256Hex(value: String): String =
             MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8)).toHexString()
     }
 }
