@@ -350,8 +350,8 @@ class SimulatorsNodePoolTest {
         val message = "Base simulator not found for device type: iPhone 11 and runtime: iOS 26.5"
         whenever(simulatorProvider.createSimulatorClone(any(), any())).thenThrow(BaseSimulatorMissingException(message))
         states["CLONE-2"] = DeviceState.FAILED
-        node.reconcile() // transient boot failure pauses spawns for 2 s
-        clock.now = clock.now.plusSeconds(2)
+        node.reconcile() // transient boot failure pauses spawns for 2 s, or 5 s while the host is loaded
+        clock.now = clock.now.plusSeconds(5)
 
         node.reconcile()
 

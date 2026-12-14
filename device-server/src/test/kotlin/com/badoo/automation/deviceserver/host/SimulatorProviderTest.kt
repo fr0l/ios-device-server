@@ -108,7 +108,7 @@ class SimulatorProviderTest {
     }
 
     @Test(expected = BaseSimulatorMissingException::class)
-    fun cloneWithMissingBaseThrowsBaseSimulatorMissing() {
+    fun ciCloneWithMissingBaseThrowsBaseSimulatorMissing() {
         val iPhone17 = DeviceType("iPhone", "/iPhone 17.simdevicetype", base.deviceTypeIdentifier, "iPhone18,3", "26.0", "iPhone 17")
         val iOs = SimulatorRuntime("23F77", "IOS", "com.apple.platform.iphonesimulator", "com.apple.CoreSimulator.SimRuntime.iOS-26-5", "Ready", "26.5")
         val registeredBase = simulator("GONE-BASE", "iPhone 17").apply { runtimeIdentifier = iOs.runtimeIdentifier }
@@ -116,8 +116,9 @@ class SimulatorProviderTest {
         whenever(repository.listDeviceTypes()).doReturn(setOf(iPhone17))
         whenever(repository.listRuntimes()).doReturn(setOf(iOs))
         whenever(repository.findSimulatorByUdid(registeredBase.udid)).doReturn(null)
+        val strict = SimulatorProvider(mock(), repository, registry, SimulatorTempFiles(tmp.newFolder("tmp-ci"), tmp.newFolder("var-tmp-ci")), createMissingBaseSimulators = false)
 
-        provider.createSimulatorClone(DesiredCapabilities(null, "iPhone 17", "iOS 26.5"), emptySet())
+        strict.createSimulatorClone(DesiredCapabilities(null, "iPhone 17", "iOS 26.5"), emptySet())
     }
 
     @Test
