@@ -2,6 +2,19 @@ package com.badoo.automation.deviceserver
 
 import com.badoo.automation.deviceserver.agent.AgentModule
 import com.badoo.automation.deviceserver.agent.agentRoutes
+import com.badoo.automation.deviceserver.audit.AuditLog
+import com.badoo.automation.deviceserver.audit.auditDetail
+import com.badoo.automation.deviceserver.audit.redactUrl
+import com.badoo.automation.deviceserver.auth.AuthConfig
+import com.badoo.automation.deviceserver.auth.AuthPrincipal
+import com.badoo.automation.deviceserver.auth.Authenticator
+import com.badoo.automation.deviceserver.auth.BearerAuthentication
+import com.badoo.automation.deviceserver.auth.LeaseOwnership
+import com.badoo.automation.deviceserver.auth.RequireScope
+import com.badoo.automation.deviceserver.auth.Scope
+import com.badoo.automation.deviceserver.auth.TokenStore
+import com.badoo.automation.deviceserver.auth.authPrincipal
+import com.badoo.automation.deviceserver.auth.requireScope
 import com.badoo.automation.deviceserver.controllers.DevicesController
 import com.badoo.automation.deviceserver.controllers.PoolController
 import com.badoo.automation.deviceserver.controllers.SpeedTest
@@ -26,7 +39,6 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import io.ktor.http.*
 import io.ktor.serialization.jackson.*
 import io.ktor.server.application.*
-import io.ktor.server.auth.*
 import io.ktor.server.plugins.calllogging.*
 import io.ktor.server.plugins.contentnegotiation.*
 import io.ktor.server.plugins.defaultheaders.*
@@ -86,11 +98,28 @@ private fun serverConfig(): DeviceServerConfig {
 
 private val logger = LoggerFactory.getLogger(DevicesController::class.java.simpleName)
 
-val defaultUser = UserIdPrincipal("DefaultUser")
+private fun authenticator(config: AuthConfig?): Authenticator {
+    if (config == null) {
+        logger.warn("No \"auth\" config: every request runs as \"${AuthPrincipal.ANONYMOUS_NAME}\" with every scope")
+        return Authenticator(AuthConfig.LEGACY, null)
+    }
+    if (!config.required) {
+        logger.warn("auth.required is false: requests without a valid token run as \"${AuthPrincipal.ANONYMOUS_NAME}\" with ${config.anonymousScopes}")
+    }
+    val tokenStore = config.tokensFile?.let { TokenStore(File(it), config.defaultLeaseQuota) }
+    return Authenticator(config, tokenStore)
+}
+
+private suspend fun shutDown(call: ApplicationCall) {
+    call.respond(HttpStatusCode.OK, "Shutting down server...")
+    Thread.sleep(2000) // Give time to respond
+    exitProcess(0)
+}
 
 @Suppress("unused")
 fun Application.module() {
     val config = serverConfig()
+    val authenticator = authenticator(config.auth)
     val startTime = System.nanoTime()
 
     val appConfiguration = ApplicationConfiguration()
@@ -133,29 +162,21 @@ fun Application.module() {
         }
     }
 
-//    authentication {
-//        bearer("auth-bearer") {
-//            realm = "Ktor Server"
-//            authenticate { bearerTokenCredential: BearerTokenCredential ->
-//                if (bearerTokenCredential.token == null || bearerTokenCredential.token.isBlank()) {
-//                    null
-//                } else {
-//                    val userName: String = Base64.getDecoder().decode(bearerTokenCredential.token).toString(Charsets.ISO_8859_1)
-//                    UserIdPrincipal(userName)
-//                }
-//            }
-//        }
-//        // FIXME: See anonymousAuthentication
-//    }
+    install(BearerAuthentication) { this.authenticator = authenticator }
+    install(AuditLog)
 
     install(IgnoreTrailingSlash)
 
     logger.info("Server: Installing routing...")
     install(RoutingRoot) {
+        post("quitquitquit") {
+            call.requireScope(Scope.ADMIN)
+            shutDown(call)
+        }
         get("quitquitquit") {
-            call.respond(HttpStatusCode.OK, "Shutting down server...")
-            Thread.sleep(2000) // Give time to respond
-            exitProcess(0)
+            call.requireScope(Scope.ADMIN)
+            logger.warn("GET /quitquitquit is deprecated, use POST")
+            shutDown(call)
         }
         get {
             val toDoRoutes: Route? = null
@@ -187,35 +208,34 @@ fun Application.module() {
         agentRoutes(agent)
 
         route("devices") {
+            install(RequireScope) { scope = Scope.LEASE }
             get {
-                call.respond(devicesController.getDeviceRefs())
+                call.respond(devicesController.getDeviceRefs(call.authPrincipal()))
             }
             post {
-//                val user = call.principal<UserIdPrincipal>()
-                val user = defaultUser
+                val principal = call.authPrincipal()
                 // Optional "app" and "launch" install and start an app on the new lease in the same call
-                call.respond(agent.provisioner.create(jsonContent(call)) { caps -> devicesController.createDevice(caps, user) })
+                call.respond(agent.provisioner.create(jsonContent(call)) { caps ->
+                    devicesController.createDevice(caps, principal).also { call.auditDetail(LogMarkers.DEVICE_REF, it.ref) }
+                })
             }
             delete {
-//                val user = call.principal<UserIdPrincipal>()
-                val user = defaultUser
-                if (user == null) {
-                    call.respond(devicesController.releaseAllDevices())
-                } else {
-                    call.respond(devicesController.releaseDevices(user))
-                }
+                call.respond(devicesController.releaseDevices(call.authPrincipal()))
             }
             post("deploy_app") {
+                call.requireScope(Scope.ADMIN)
                 val appBundle = jsonContent<AppBundleDeployDto>(call)
                 call.respond(devicesController.deployApplication(appBundle))
             }
             post("reset_app_bundle_cache") {
+                call.requireScope(Scope.ADMIN)
                 call.respond(devicesController.resetAppBundleCache())
             }
             post("-/capacity") {
                 call.respond(devicesController.getTotalCapacity(jsonContent<DesiredCapabilities>(call)))
             }
             route("{ref}") {
+                install(LeaseOwnership) { ownerOf = devicesController::leaseOwner }
                 get {
                     val device: DeviceDTO = devicesController.getDeviceContactDetails(param(call, "ref"))
                     call.respond(device)
@@ -227,6 +247,7 @@ fun Application.module() {
                     call.respond(devicesController.deleteReleaseDevice(param(call, "ref")))
                 }
                 delete("force") {
+                    call.requireScope(Scope.ADMIN)
                     call.respond(devicesController.deleteReleaseDeviceWitForce(param(call, "ref")))
                 }
                 post("push_notification") {
@@ -321,6 +342,7 @@ fun Application.module() {
                     post("install") {
                         val ref = param(call, "ref")
                         val appBundle = jsonContent<AppBundleDto>(call)
+                        call.auditDetail("app_url", redactUrl(appBundle.appUrl))
                         call.respond(devicesController.installApplication(ref, appBundle))
                     }
                     get("install_status") {

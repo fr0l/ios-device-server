@@ -212,7 +212,15 @@ class DeviceManager(
         return activeDevices.getNodeFor(ref).state(ref)
     }
 
-    fun createDeviceAsync(desiredCaps: DesiredCapabilities, userId: String?): DeviceDTO {
+    /** Creates a lease for [userId]; refused with QuotaExceededException once it holds [leaseQuota] live leases. */
+    fun createDeviceAsync(desiredCaps: DesiredCapabilities, userId: String?, leaseQuota: Int? = null): DeviceDTO =
+        if (userId == null) {
+            createAndRegister(desiredCaps, null)
+        } else {
+            activeDevices.withinLeaseQuota(userId, leaseQuota) { createAndRegister(desiredCaps, userId) }
+        }
+
+    private fun createAndRegister(desiredCaps: DesiredCapabilities, userId: String?): DeviceDTO {
         val node = nodes.filter { it.supports(desiredCaps) }
             .maxByOrNull { it.capacityRemaining(desiredCaps) }
             ?: throw NoAliveNodesException("No node supports $desiredCaps")
@@ -250,17 +258,13 @@ class DeviceManager(
         }
     }
 
-    fun getDeviceRefs(): List<DeviceDTO> {
-        return activeDevices.deviceList()
-    }
+    /** Leases of [userId], or of everyone when null. */
+    fun getDeviceRefs(userId: String? = null): List<DeviceDTO> = activeDevices.deviceList(userId)
+
+    fun ownerOf(ref: DeviceRef): String? = activeDevices.ownerOf(ref)
 
     fun releaseUserDevices(userId: String, reason: String) {
         val devices = activeDevices.getUserDeviceRefs(userId)
-        activeDevices.releaseDevices(devices, reason)
-    }
-
-    fun releaseAllDevices(reason: String) {
-        val devices = activeDevices.deviceRefs().toList()
         activeDevices.releaseDevices(devices, reason)
     }
 

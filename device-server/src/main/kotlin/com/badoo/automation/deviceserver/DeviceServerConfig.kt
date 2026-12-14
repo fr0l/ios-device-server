@@ -1,6 +1,7 @@
 package com.badoo.automation.deviceserver
 
 import com.badoo.automation.deviceserver.artifacts.ArtifactsConfig
+import com.badoo.automation.deviceserver.auth.AuthConfig
 import com.badoo.automation.deviceserver.health.HealthConfig
 import com.badoo.automation.deviceserver.ios.device.ConfiguredDevice
 import com.badoo.automation.deviceserver.util.NetworkUtils
@@ -26,6 +27,10 @@ data class DeviceServerConfig(
     val simulators: SimulatorsConfig? = null,
     val devices: DevicesConfig? = null,
     val health: HealthConfig = HealthConfig(),
+
+    /** Absent: no authentication, every caller is the anonymous principal with every scope. */
+    val auth: AuthConfig? = null,
+
     val artifacts: ArtifactsConfig = ArtifactsConfig()
 ) {
     /**

@@ -1,5 +1,7 @@
 package com.badoo.automation.deviceserver.controllers
 
+import com.badoo.automation.deviceserver.auth.AuthPrincipal
+import com.badoo.automation.deviceserver.auth.Scope
 import com.badoo.automation.deviceserver.data.*
 import com.badoo.automation.deviceserver.deviceDTOStub
 import com.badoo.automation.deviceserver.host.management.DeviceManager
@@ -31,16 +33,32 @@ class DevicesControllerTest {
     private val desiredCapsNoUdid = DesiredCapabilities(null, model, os, true, true)
     private val expectedDeviceRef: DeviceRef = "hello"
     private val expectedDeviceDTO = deviceDTOStub(expectedDeviceRef)
+    private val alice = AuthPrincipal("alice", setOf(Scope.LEASE), 3)
 
     @Test
     fun getStatus() {
         val expectedDevices = listOf(deviceDTOStub("one"), deviceDTOStub("two"))
-        whenever(deviceManager.getDeviceRefs()).thenReturn(expectedDevices)
+        whenever(deviceManager.getDeviceRefs("alice")).thenReturn(expectedDevices)
 
-        val actualDevices = deviceServer.getDeviceRefs()
+        val actualDevices = deviceServer.getDeviceRefs(alice)
 
-        verify(deviceManager).getDeviceRefs()
+        verify(deviceManager).getDeviceRefs("alice")
         assertThat(actualDevices, equalTo(expectedDevices))
+    }
+
+    @Test
+    fun adminListsEveryLease() {
+        val expectedDevices = listOf(deviceDTOStub("one"))
+        whenever(deviceManager.getDeviceRefs(null)).thenReturn(expectedDevices)
+
+        assertThat(deviceServer.getDeviceRefs(AuthPrincipal("ops", setOf(Scope.ADMIN), null)), equalTo(expectedDevices))
+    }
+
+    @Test
+    fun releaseDevicesReleasesOnlyTheCallersLeases() {
+        deviceServer.releaseDevices(alice)
+
+        verify(deviceManager).releaseUserDevices("alice", "httpRequest")
     }
 
     @Test
@@ -56,22 +74,22 @@ class DevicesControllerTest {
 
     @Test
     fun createDevice() {
-        whenever(deviceManager.createDeviceAsync(desiredCaps, null)).thenReturn(expectedDeviceDTO)
+        whenever(deviceManager.createDeviceAsync(desiredCaps, "alice", 3)).thenReturn(expectedDeviceDTO)
 
-        val actualDeviceRef = deviceServer.createDevice(desiredCaps, null)
+        val actualDeviceRef = deviceServer.createDevice(desiredCaps, alice)
 
-        verify(deviceManager, times(1)).createDeviceAsync(desiredCaps, null)
+        verify(deviceManager, times(1)).createDeviceAsync(desiredCaps, "alice", 3)
         assertThat(actualDeviceRef, equalTo(expectedDeviceDTO))
     }
 
     @Test
     fun createDeviceNoUdid() {
         val desiredCapsWithEmptyUdid = DesiredCapabilities(null, model, os, true, true)
-        whenever(deviceManager.createDeviceAsync(desiredCapsWithEmptyUdid, null)).thenReturn(expectedDeviceDTO)
+        whenever(deviceManager.createDeviceAsync(desiredCapsWithEmptyUdid, "alice", 3)).thenReturn(expectedDeviceDTO)
 
-        val actualDeviceRef = deviceServer.createDevice(desiredCapsNoUdid, null)
+        val actualDeviceRef = deviceServer.createDevice(desiredCapsNoUdid, alice)
 
-        verify(deviceManager, times(1)).createDeviceAsync(desiredCapsWithEmptyUdid, null)
+        verify(deviceManager, times(1)).createDeviceAsync(desiredCapsWithEmptyUdid, "alice", 3)
         assertThat(actualDeviceRef, equalTo(expectedDeviceDTO))
     }
 

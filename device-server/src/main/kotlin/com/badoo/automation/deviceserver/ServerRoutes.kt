@@ -1,10 +1,15 @@
 package com.badoo.automation.deviceserver
 
-import com.badoo.automation.deviceserver.errors.AgentException
+import com.badoo.automation.deviceserver.auth.AuthenticationException
+import com.badoo.automation.deviceserver.auth.ForbiddenException
+import com.badoo.automation.deviceserver.auth.QuotaExceededException
+import com.badoo.automation.deviceserver.auth.Scope
+import com.badoo.automation.deviceserver.auth.requireScope
 import com.badoo.automation.deviceserver.controllers.DevicesController
 import com.badoo.automation.deviceserver.controllers.PoolController
 import com.badoo.automation.deviceserver.data.ErrorDto
 import com.badoo.automation.deviceserver.data.toDto
+import com.badoo.automation.deviceserver.errors.AgentException
 import com.badoo.automation.deviceserver.host.management.errors.DeviceCreationException
 import com.badoo.automation.deviceserver.host.management.errors.DeviceNotFoundException
 import com.badoo.automation.deviceserver.host.management.errors.NoAliveNodesException
@@ -38,6 +43,9 @@ internal fun Application.installStatusPages() {
 
         exception<Throwable> { call: ApplicationCall, cause: Throwable ->
             val statusCode = when (cause) {
+                is AuthenticationException -> HttpStatusCode.Unauthorized
+                is ForbiddenException -> HttpStatusCode.Forbidden
+                is QuotaExceededException -> HttpStatusCode.TooManyRequests
                 is AgentException -> HttpStatusCode.fromValue(cause.errorCode.httpStatus)
                 is LeaseExpiredException -> HttpStatusCode.Gone
                 is PoolSpecMismatchException, is UnsupportedResetException -> HttpStatusCode.BadRequest
@@ -59,9 +67,16 @@ internal fun Application.installStatusPages() {
                 )
             )
 
-            val isClientError = cause is AgentException && cause.errorCode.httpStatus < 500
-            if (cause !is OverCapacityException && cause !is PoolNotReadyException && cause !is FileNotFoundException && !isClientError) {
+            // Auth failures are in the audit log; quota, capacity and agent client errors are expected load
+            val expected = cause is OverCapacityException || cause is PoolNotReadyException ||
+                cause is FileNotFoundException || cause is AuthenticationException || cause is ForbiddenException ||
+                cause is QuotaExceededException || (cause is AgentException && cause.errorCode.httpStatus < 500)
+            if (!expected) {
                 logger.error(marker, "HTTP_API: $path | Error: ${cause.message}", cause)
+            }
+
+            if (cause is AuthenticationException) {
+                call.response.header(HttpHeaders.WWWAuthenticate, "Bearer realm=\"device-server\"")
             }
 
             if (cause is PoolNotReadyException) {
@@ -80,6 +95,7 @@ internal fun Application.installStatusPages() {
 internal fun Route.poolRoutes(poolController: PoolController) {
     route("pool") {
         post {
+            call.requireScope(Scope.ADMIN)
             val spec = try {
                 JsonMapper().fromJson<PoolSpec>(call.request.receiveChannel().toInputStream())
             } catch (e: JsonProcessingException) {
@@ -88,6 +104,7 @@ internal fun Route.poolRoutes(poolController: PoolController) {
             call.respond(poolController.enable(spec))
         }
         delete {
+            call.requireScope(Scope.ADMIN)
             call.respond(poolController.disable())
         }
         get {

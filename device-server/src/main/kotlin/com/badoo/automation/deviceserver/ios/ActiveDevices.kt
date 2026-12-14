@@ -1,5 +1,6 @@
 package com.badoo.automation.deviceserver.ios
 
+import com.badoo.automation.deviceserver.auth.QuotaExceededException
 import com.badoo.automation.deviceserver.data.DeviceDTO
 import com.badoo.automation.deviceserver.data.DeviceRef
 import com.badoo.automation.deviceserver.host.IDeviceNode
@@ -21,16 +22,18 @@ class ActiveDevices(
         private val sessionId: String = "defaultSessionId",
 ) {
     private val devices: MutableMap<DeviceRef, SessionEntry> = ConcurrentHashMap()
+    private val quotaLocks: MutableMap<String, Any> = ConcurrentHashMap()
     private val logger = LoggerFactory.getLogger(javaClass.simpleName)
 
     fun deviceRefs(): Set<DeviceRef> {
         return devices.keys
     }
 
-    fun deviceList(): List<DeviceDTO> {
+    /** Leases of [userId], or of everyone when null. */
+    fun deviceList(userId: String? = null): List<DeviceDTO> {
         val disconnected = mutableListOf<DeviceRef>()
 
-        val list = devices.map {
+        val list = devices.filter { userId == null || it.value.userId == userId }.map {
             try {
                 it.value.node.getDeviceDTO(it.value.ref)
             } catch (ex: LeaseExpiredException) {
@@ -138,6 +141,31 @@ class ActiveDevices(
             Thread.currentThread().interrupt()
         }
     }
+
+    fun ownerOf(ref: DeviceRef): String? = devices[ref]?.userId
+
+    /**
+     * Runs [create], which registers the new lease, only while [userId] holds fewer than [quota] live leases. Creates
+     * of one principal run one at a time so concurrent requests cannot overshoot; null [quota] means no limit.
+     */
+    fun <T> withinLeaseQuota(userId: String, quota: Int?, create: () -> T): T {
+        if (quota == null) return create()
+        synchronized(quotaLocks.computeIfAbsent(userId) { Any() }) {
+            val live = devices.values.count { it.userId == userId && isLive(it) }
+            if (live >= quota) {
+                throw QuotaExceededException("Principal \"$userId\" already holds $live of $quota allowed leases")
+            }
+            return create()
+        }
+    }
+
+    private fun isLive(entry: SessionEntry): Boolean =
+        try {
+            entry.node.getDeviceDTO(entry.ref)
+            true
+        } catch (e: DeviceNotFoundException) {
+            false // also LeaseExpiredException: kept registered for 410 answers, but no longer counted
+        }
 
     fun getUserDeviceRefs(userId: String): List<DeviceRef> {
         return devices.filter { it.value.userId == userId }.map { it.key }

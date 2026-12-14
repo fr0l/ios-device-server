@@ -1,5 +1,9 @@
 package com.badoo.automation.deviceserver.controllers
 
+import com.badoo.automation.deviceserver.auth.AuthConfig
+import com.badoo.automation.deviceserver.auth.Authenticator
+import com.badoo.automation.deviceserver.auth.BearerAuthentication
+import com.badoo.automation.deviceserver.auth.authPrincipal
 import com.badoo.automation.deviceserver.data.DesiredCapabilities
 import com.badoo.automation.deviceserver.host.management.DeviceManager
 import com.badoo.automation.deviceserver.host.pool.LeaseExpiredException
@@ -47,10 +51,11 @@ class PoolControllerTest {
         application {
             install(ContentNegotiation) { jackson() }
             installStatusPages()
+            install(BearerAuthentication) { authenticator = Authenticator(AuthConfig.LEGACY, null) }
             routing {
                 poolRoutes(PoolController(deviceManager))
                 val devices = DevicesController(deviceManager)
-                post("devices") { call.respond(devices.createDevice(DesiredCapabilities(null, "m", "o", false, true), null)) }
+                post("devices") { call.respond(devices.createDevice(DesiredCapabilities(null, "m", "o", false, true), call.authPrincipal())) }
                 get("devices/{ref}") { call.respond(devices.getDeviceContactDetails(call.parameters["ref"]!!)) }
             }
         }
@@ -145,7 +150,7 @@ class PoolControllerTest {
 
     @Test
     fun createInPoolNotReadyIs503WithRetryAfter() = poolApplication {
-        whenever(deviceManager.createDeviceAsync(any(), anyOrNull())).thenThrow(PoolNotReadyException("warming"))
+        whenever(deviceManager.createDeviceAsync(any(), anyOrNull(), anyOrNull())).thenThrow(PoolNotReadyException("warming"))
 
         val response = client.post("/devices")
 

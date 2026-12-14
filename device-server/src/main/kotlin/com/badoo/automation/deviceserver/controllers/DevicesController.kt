@@ -5,20 +5,21 @@ import com.badoo.automation.deviceserver.JsonMapper
 import com.badoo.automation.deviceserver.data.*
 import com.badoo.automation.deviceserver.host.management.DeviceManager
 import com.fasterxml.jackson.databind.JsonNode
-import io.ktor.server.auth.UserIdPrincipal
+import com.badoo.automation.deviceserver.auth.AuthPrincipal
 import java.io.File
 import java.nio.file.Path
 
 class DevicesController(private val deviceManager: DeviceManager) {
     private val happy = emptyMap<Unit, Unit>()
 
-    fun getDeviceRefs(): List<DeviceDTO> {
-        return deviceManager.getDeviceRefs()
-    }
+    /** The caller's leases; an admin sees every lease. */
+    fun getDeviceRefs(principal: AuthPrincipal): List<DeviceDTO> =
+        deviceManager.getDeviceRefs(if (principal.isAdmin) null else principal.name)
 
-    fun createDevice(desiredCapabilities: DesiredCapabilities, user: UserIdPrincipal?): DeviceDTO {
-        return deviceManager.createDeviceAsync(desiredCapabilities, user?.name)
-    }
+    fun createDevice(desiredCapabilities: DesiredCapabilities, principal: AuthPrincipal): DeviceDTO =
+        deviceManager.createDeviceAsync(desiredCapabilities, principal.name, principal.leaseQuota)
+
+    fun leaseOwner(ref: DeviceRef): String? = deviceManager.ownerOf(ref)
 
     fun getDeviceContactDetails(ref: DeviceRef): DeviceDTO {
         return deviceManager.getGetDeviceDTO(ref)
@@ -45,12 +46,8 @@ class DevicesController(private val deviceManager: DeviceManager) {
         return happy
     }
 
-    fun releaseDevices(user: UserIdPrincipal) {
-        deviceManager.releaseUserDevices(user.name, "httpRequest")
-    }
-
-    fun releaseAllDevices() {
-        deviceManager.releaseAllDevices("httpRequest")
+    fun releaseDevices(principal: AuthPrincipal) {
+        deviceManager.releaseUserDevices(principal.name, "httpRequest")
     }
 
     /**
