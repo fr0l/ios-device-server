@@ -5,14 +5,30 @@ import com.badoo.automation.deviceserver.data.DeviceType
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.annotation.JsonProperty
 
+/** What pool clones are prepared for: agent interaction (driver started before hand-out) or client test runs. */
+enum class PoolProfile {
+    @JsonProperty("interactive") Interactive,
+    @JsonProperty("tests") Tests
+}
+
 /** The single simulator model and OS the hot pool serves. */
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class PoolSpec(
     val model: String,
     val os: String,
     @JsonProperty("use_wda") val useWda: Boolean = false,
-    @JsonProperty("lease_timeout_minutes") val leaseTimeoutMinutes: Long? = null
+    @JsonProperty("lease_timeout_minutes") val leaseTimeoutMinutes: Long? = null,
+    val profile: PoolProfile? = null
 ) {
+    /** [profile] decides [useWda]: the interactive profile needs the driver, the tests profile must not run one. */
+    fun withProfileApplied(): PoolSpec = when (profile) {
+        PoolProfile.Interactive -> copy(useWda = true)
+        PoolProfile.Tests -> if (useWda) {
+            throw PoolSpecMismatchException("Profile tests runs no driver; drop use_wda or use profile interactive")
+        } else this
+        null -> copy(profile = if (useWda) PoolProfile.Interactive else PoolProfile.Tests)
+    }
+
     fun matches(caps: DesiredCapabilities): Boolean =
         caps.udid.isNullOrBlank() &&
             isSameSimulator(caps) &&

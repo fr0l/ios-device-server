@@ -59,7 +59,7 @@ class PoolControllerTest {
 
     @Test
     fun postPoolReturnsStatus() = poolApplication {
-        whenever(deviceManager.enablePool(spec)).thenReturn(status)
+        whenever(deviceManager.enablePool(spec.withProfileApplied())).thenReturn(status)
 
         val response = client.post("/pool") {
             contentType(ContentType.Application.Json)
@@ -70,6 +70,20 @@ class PoolControllerTest {
         val body = response.bodyAsText()
         assertTrue(body, body.contains("\"state\":\"pool\""))
         assertTrue(body, body.contains("\"mode\":\"pool\""))
+    }
+
+    @Test
+    fun postPoolWithInteractiveProfileEnablesDriver() = poolApplication {
+        val interactive = PoolSpec(model = "iPhone 15", os = "iOS 17.5", useWda = true, profile = com.badoo.automation.deviceserver.host.pool.PoolProfile.Interactive)
+        whenever(deviceManager.enablePool(interactive)).thenReturn(status.copy(spec = interactive))
+
+        val response = client.post("/pool") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"model":"iPhone 15","os":"iOS 17.5","profile":"interactive"}""")
+        }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertTrue(response.bodyAsText().contains("\"profile\":\"interactive\""))
     }
 
     @Test

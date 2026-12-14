@@ -6,7 +6,7 @@ import com.badoo.automation.deviceserver.host.pool.PoolStateConflictException
 import com.badoo.automation.deviceserver.host.pool.PoolStatusDto
 
 class PoolController(private val deviceManager: DeviceManager) {
-    fun enable(spec: PoolSpec): PoolStatusDto = deviceManager.enablePool(spec)
+    fun enable(spec: PoolSpec): PoolStatusDto = deviceManager.enablePool(spec.withProfileApplied())
 
     fun disable(): PoolStatusDto = deviceManager.disablePool()
 

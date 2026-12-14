@@ -110,4 +110,19 @@ class PoolSpecTest {
             wdaSpec.toDesiredCapabilities()
         )
     }
+
+    @Test
+    fun interactiveProfileStartsTheDriver() =
+        assertTrue(PoolSpec("m", "iOS 26.5", profile = PoolProfile.Interactive).withProfileApplied().useWda)
+
+    @Test
+    fun missingProfileFollowsUseWda() {
+        org.junit.Assert.assertEquals(PoolProfile.Interactive, PoolSpec("m", "iOS 26.5", useWda = true).withProfileApplied().profile)
+        org.junit.Assert.assertEquals(PoolProfile.Tests, PoolSpec("m", "iOS 26.5").withProfileApplied().profile)
+    }
+
+    @Test(expected = PoolSpecMismatchException::class)
+    fun testsProfileWithDriverIsRejected() {
+        PoolSpec("m", "iOS 26.5", useWda = true, profile = PoolProfile.Tests).withProfileApplied()
+    }
 }
