@@ -3,6 +3,7 @@ package com.badoo.automation.deviceserver.util
 import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.net.InetSocketAddress
+import java.net.BindException
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
@@ -29,7 +30,12 @@ class TcpRelay(
         check(serverSocket == null) { "Relay for port $listenPort is already started" }
         val server = ServerSocket().apply {
             reuseAddress = true
-            bind(InetSocketAddress(listenPort))
+            try {
+                bind(InetSocketAddress(listenPort))
+            } catch (e: BindException) {
+                close()
+                throw BindException("Port $listenPort: ${e.message}")
+            }
         }
         serverSocket = server
         executor.submit { acceptLoop(server) }

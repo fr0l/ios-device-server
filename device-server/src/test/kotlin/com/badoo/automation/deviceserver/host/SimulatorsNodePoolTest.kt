@@ -167,6 +167,22 @@ class SimulatorsNodePoolTest {
     }
 
     @Test
+    fun busyPublicPortIsRetriedWithOtherPorts() {
+        val listened = mutableListOf<Int>()
+        val node = node(limit = 1, relayFactory = { listen, _, _ ->
+            listened += listen
+            mock<TcpRelay> {
+                if (listen == 51800) on { start() } doAnswer { throw java.net.BindException("Port 51800: Address already in use") }
+            }
+        })
+
+        val dto = node.createDeviceForTests(caps)
+
+        assertEquals("http://host:51803/", dto.wda_endpoint.toString())
+        assertEquals(listOf(51800, 51801, 51802, 51803, 51804, 51805), listened)
+    }
+
+    @Test
     fun handOutAndReleaseDoNotWaitForAPoolClone() {
         val node = node(limit = 3)
         warmUp(node, ready = 2)

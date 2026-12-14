@@ -37,6 +37,7 @@ import com.badoo.automation.deviceserver.util.pollFor
 import net.logstash.logback.marker.MapEntriesAppendingMarker
 import org.slf4j.LoggerFactory
 import java.io.File
+import java.net.BindException
 import java.net.URL
 import java.nio.file.Files
 import java.nio.file.Path
@@ -196,26 +197,12 @@ class SimulatorsNode(
         deleteOnDispose: Boolean,
         timeout: Duration
     ): DeviceDTO {
-        val publicPorts = try {
-            publicPortPool.allocateDAP()
-        } catch (e: Exception) {
-            disposeSimulator(spawned.simulator, deleteOnDispose, "No public ports")
-            throw e
-        }
-
         val host = remote.publicHostName
-        val lease = SimulatorLease(
-            newLeaseRef(host), caps, publicPorts, host, spawned.simulator, spawned.privatePorts,
-            clock.instant(), timeout, deleteOnDispose,
-            // The server reaches its own simulators over the loopback, which the macOS firewall does not filter.
-            relayFactory = { listen, target -> relayFactory(listen, NetworkUtils.LOOPBACK, target) }
-        )
-        try {
-            lease.start()
+        val ref = newLeaseRef(host)
+        val lease = try {
+            startLease(ref, caps, spawned, deleteOnDispose, timeout)
         } catch (e: Exception) {
-            lease.close()
-            publicPortPool.deallocateDAP(publicPorts)
-            disposeSimulator(spawned.simulator, deleteOnDispose, "Failed to start relays for ${lease.ref}")
+            disposeSimulator(spawned.simulator, deleteOnDispose, "Failed to start relays for $ref")
             throw e
         }
 
@@ -223,6 +210,39 @@ class SimulatorsNode(
         logLeaseEvent(lease, "lease_created")
         logLeaseEvent(lease, "lease_attached")
         return lease.toDto()
+    }
+
+    /**
+     * Binds the public ports itself instead of probing them: a port another process holds, or a child process briefly
+     * inherited, fails the bind, and the next ports are tried. The failed ones go back to the end of the pool.
+     */
+    private fun startLease(
+        ref: DeviceRef,
+        caps: DesiredCapabilities,
+        spawned: SpawnedSimulator,
+        deleteOnDispose: Boolean,
+        timeout: Duration
+    ): SimulatorLease {
+        var attempt = 1
+        while (true) {
+            val publicPorts = publicPortPool.allocateDAP(probe = false)
+            val lease = SimulatorLease(
+                ref, caps, publicPorts, remote.publicHostName, spawned.simulator, spawned.privatePorts,
+                clock.instant(), timeout, deleteOnDispose,
+                // The server reaches its own simulators over the loopback, which the macOS firewall does not filter.
+                relayFactory = { listen, target -> relayFactory(listen, NetworkUtils.LOOPBACK, target) }
+            )
+            try {
+                lease.start()
+                return lease
+            } catch (e: Exception) {
+                lease.close()
+                publicPortPool.deallocateDAP(publicPorts)
+                if (e !is BindException || attempt == MAX_PUBLIC_PORT_ATTEMPTS) throw e
+                logger.warn(simulatorMarker(ref, spawned.simulator.udid), "Lease $ref: ${e.message}; trying other public ports")
+                attempt++
+            }
+        }
     }
 
     /** Swaps the lease's clone for a fresh one; ref, public endpoints and expiry stay the same. */
@@ -871,6 +891,7 @@ class SimulatorsNode(
     // endregion
 
     private companion object {
+        private const val MAX_PUBLIC_PORT_ATTEMPTS = 5
         private val ORPHAN_CLONES_CLEANUP_INTERVAL: Duration = Duration.ofMinutes(10)
     }
 }

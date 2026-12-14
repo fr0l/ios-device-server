@@ -26,8 +26,12 @@ class PublicPortPool(
 
     private val freePorts = LinkedHashSet<Int>().apply { addAll(min..max) }
 
+    /**
+     * [probe] test-binds each port to skip ones a foreign process holds. Callers that bind the ports themselves pass
+     * false: a child process forked meanwhile inherits the probe socket and keeps the port busy after the probe closes.
+     */
     @Synchronized
-    fun allocateDAP(): DeviceAllocatedPorts {
+    fun allocateDAP(probe: Boolean = true): DeviceAllocatedPorts {
         val count = DeviceAllocatedPorts.portsCount()
         val taken = mutableListOf<Int>()
         val skipped = mutableListOf<Int>()
@@ -37,7 +41,7 @@ class PublicPortPool(
             if (taken.size == count) break
             freePorts.remove(port)
             // a foreign process may hold the port; leave it in the pool for later
-            if (isBindable(port)) taken += port else skipped += port
+            if (!probe || isBindable(port)) taken += port else skipped += port
         }
         freePorts.addAll(skipped)
 

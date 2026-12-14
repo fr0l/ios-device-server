@@ -17,6 +17,15 @@ class PublicPortPoolTest {
     }
 
     @Test
+    fun skipsTheProbeWhenAsked() {
+        val probed = mutableListOf<Int>()
+        val pool = PublicPortPool(min = 100, max = 105, isBindable = { probed += it; false })
+
+        assertEquals(listOf(100, 101, 102), pool.allocateDAP(probe = false).toList())
+        assertEquals(emptyList<Int>(), probed)
+    }
+
+    @Test
     fun failsWhenExhausted() {
         val pool = PublicPortPool(min = 100, max = 104, isBindable = alwaysFree)
         pool.allocateDAP()
