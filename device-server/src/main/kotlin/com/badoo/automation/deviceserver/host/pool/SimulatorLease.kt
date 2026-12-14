@@ -5,6 +5,7 @@ import com.badoo.automation.deviceserver.data.DeviceAllocatedPorts
 import com.badoo.automation.deviceserver.data.DeviceDTO
 import com.badoo.automation.deviceserver.data.DeviceRef
 import com.badoo.automation.deviceserver.ios.simulator.ISimulator
+import com.badoo.automation.deviceserver.util.NetworkUtils
 import com.badoo.automation.deviceserver.util.TcpRelay
 import java.net.URI
 import java.net.URL
@@ -25,7 +26,8 @@ class SimulatorLease(
     val timeout: Duration,
     /** False for base and udid-pinned simulators: they are not ours to delete, nor to reset. */
     val deleteOnDispose: Boolean,
-    relayFactory: (listen: Int, target: Int) -> TcpRelay = { l, t -> TcpRelay(l, publicHost, t) }
+    // Relays reach the simulator over the loopback, which the macOS firewall does not filter.
+    relayFactory: (listen: Int, target: Int) -> TcpRelay = { l, t -> TcpRelay(l, NetworkUtils.LOOPBACK, t) }
 ) {
     // One field so readers never see a simulator paired with another simulator's ports.
     @Volatile private var backing = SpawnedSimulator(initial, initialPrivatePorts)
