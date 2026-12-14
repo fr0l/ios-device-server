@@ -31,6 +31,7 @@ import com.badoo.automation.deviceserver.util.AppInstaller
 import com.badoo.automation.deviceserver.util.TcpRelay
 import com.badoo.automation.deviceserver.util.WdaSimulatorBundles
 import com.badoo.automation.deviceserver.util.deviceRefFromUDID
+import com.badoo.automation.deviceserver.util.NetworkUtils
 import com.badoo.automation.deviceserver.util.newLeaseRef
 import com.badoo.automation.deviceserver.util.pollFor
 import net.logstash.logback.marker.MapEntriesAppendingMarker
@@ -44,6 +45,7 @@ import java.time.Clock
 import java.time.Duration
 import java.util.*
 import java.util.concurrent.*
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.collections.set
 import kotlin.concurrent.withLock
@@ -81,6 +83,8 @@ class SimulatorsNode(
     private val createdSimulators = ConcurrentHashMap<String, ISimulator>()
     private val privatePortsById = ConcurrentHashMap<String, DeviceAllocatedPorts>()
     private val disposing: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    // Spawns between simctl clone and registration in createdSimulators; orphan cleanup skips a run while any is.
+    private val pendingSpawns = AtomicInteger()
     private val leases = LeaseTable(clock)
     // Short: guards lease removal against a reset's swap, so a removed lease never gets a new simulator.
     private val leasesLock = Any()
@@ -106,13 +110,25 @@ class SimulatorsNode(
         }
     }
 
+    /** Runs [block] with the node lock released, so hand-out and release do not wait for a simctl clone. */
+    private inline fun <T> outsideNodeLock(block: () -> T): T {
+        val holds = createSimulatorForTestsLock.holdCount
+        if (holds > 0) poolSnapshot = poolMode.status(leases.size)
+        repeat(holds) { createSimulatorForTestsLock.unlock() }
+        try {
+            return block()
+        } finally {
+            repeat(holds) { createSimulatorForTestsLock.lock() }
+        }
+    }
+
     private val poolMode = PoolModeController(simulatorLimit, defaultLeaseTimeout, object : CloneLifecycle {
         override fun spawn(spec: PoolSpec): SpawnedSimulator =
-            spawnSimulator(spec.toDesiredCapabilities(), isSimulatorClone = true)
+            outsideNodeLock { spawnSimulator(spec.toDesiredCapabilities(), isSimulatorClone = true) }
 
         override fun dispose(clone: SpawnedSimulator, reason: String) =
             disposeSimulator(clone.simulator, deleteOnDispose = true, reason)
-    }, clock)
+    }, clock, currentLeases = { leases.size })
 
     init {
         poolSnapshot = poolMode.status(0)
@@ -190,7 +206,9 @@ class SimulatorsNode(
         val host = remote.publicHostName
         val lease = SimulatorLease(
             newLeaseRef(host), caps, publicPorts, host, spawned.simulator, spawned.privatePorts,
-            clock.instant(), timeout, deleteOnDispose, relayFactory = { listen, target -> relayFactory(listen, host, target) }
+            clock.instant(), timeout, deleteOnDispose,
+            // The server reaches its own simulators over the loopback, which the macOS firewall does not filter.
+            relayFactory = { listen, target -> relayFactory(listen, NetworkUtils.LOOPBACK, target) }
         )
         try {
             lease.start()
@@ -214,11 +232,11 @@ class SimulatorsNode(
             throw UnsupportedResetException("Reset is supported only for cloned simulators")
         }
 
-        // Held through the spawn as in create: deleteOrphanClones takes a clone missing from createdSimulators
-        // for an orphan. No capacity check: the old clone moves to disposing, so the extra one is transient.
+        // No capacity check: the old clone moves to disposing, so the extra one is transient.
         underNodeLock {
             try {
-                val spawned = poolMode.takeForReset() ?: spawnSimulator(lease.userCaps, isSimulatorClone = true)
+                val spawned = poolMode.takeForReset()
+                    ?: outsideNodeLock { spawnSimulator(lease.userCaps, isSimulatorClone = true) }
                 val previous = try {
                     synchronized(leasesLock) {
                         leases.get(ref) // a released or expired lease is terminal and must not get a new simulator
@@ -241,6 +259,15 @@ class SimulatorsNode(
     }
 
     private fun spawnSimulator(desiredCaps: DesiredCapabilities, isSimulatorClone: Boolean): SpawnedSimulator {
+        pendingSpawns.incrementAndGet()
+        try {
+            return registerNewSimulator(desiredCaps, isSimulatorClone)
+        } finally {
+            pendingSpawns.decrementAndGet()
+        }
+    }
+
+    private fun registerNewSimulator(desiredCaps: DesiredCapabilities, isSimulatorClone: Boolean): SpawnedSimulator {
         val usedUdids = createdSimulators.map { it.value.udid }.toSet()
 
         val simulatorModel: Simulator = if (isSimulatorClone) {
@@ -287,7 +314,10 @@ class SimulatorsNode(
     // This should be exposed and used not by tests but by infra code
     override fun deleteSimulatorWithForce(deviceRef: DeviceRef, reason: String) {
         val lease = removeLease(deviceRef)
-            ?: return
+        if (lease == null) {
+            throwIfLeaseExpired(deviceRef)
+            return
+        }
 
         releaseLease(lease, "lease_released", "deleteSimulatorWithForce $reason")
         if (!lease.deleteOnDispose) {
@@ -299,18 +329,23 @@ class SimulatorsNode(
     override fun deleteReleaseDeviceForTests(deviceRef: DeviceRef, reason: String): Boolean {
         val lease = removeLease(deviceRef)
         if (lease == null) {
-            try {
-                leases.get(deviceRef)
-            } catch (e: LeaseExpiredException) {
-                throw e
-            } catch (e: DeviceNotFoundException) {
-                // unknown refs are not an error for release
-            }
+            throwIfLeaseExpired(deviceRef)
             return false
         }
 
         releaseLease(lease, "lease_released", "deleteReleaseDeviceForTests $reason")
         return true
+    }
+
+    /** Unknown refs are not an error for release; expired ones answer 410. */
+    private fun throwIfLeaseExpired(ref: DeviceRef) {
+        try {
+            leases.get(ref)
+        } catch (e: LeaseExpiredException) {
+            throw e
+        } catch (e: DeviceNotFoundException) {
+            // unknown
+        }
     }
 
     private fun removeLease(ref: DeviceRef): SimulatorLease? = synchronized(leasesLock) { leases.remove(ref) }
@@ -373,10 +408,16 @@ class SimulatorsNode(
             }
         }
 
-        if (deleteOnDispose) simulatorsDisposeExecutorService.submit(dispose) else dispose()
+        if (!deleteOnDispose) return dispose()
+        try {
+            simulatorsDisposeExecutorService.submit(dispose)
+        } catch (e: RejectedExecutionException) {
+            dispose() // the node is shutting down; a clone back from simctl after that must still be deleted
+        }
     }
 
-    private fun liveSimulatorsCount(): Int = createdSimulators.size - disposing.size
+    // Clones still inside simctl clone count too: a retired pool's in-flight clone registers only afterwards.
+    private fun liveSimulatorsCount(): Int = createdSimulators.size - disposing.size + pendingSpawns.get()
 
     private fun simulatorMarker(ref: String, udid: String, extra: Map<String, String> = emptyMap()) =
         MapEntriesAppendingMarker(mapOf(HOSTNAME to remote.hostName, DEVICE_REF to ref, UDID to udid) + extra)
@@ -492,7 +533,8 @@ class SimulatorsNode(
         // A throwing task would silently stop the periodic cleanup.
         try {
             val deleted = simulatorProvider.deleteOrphanClones {
-                underNodeLock { createdSimulators.values.map { it.udid }.toSet() }
+                // A clone simctl just made may not be registered yet; retry on the next run.
+                underNodeLock { createdSimulators.values.map { it.udid }.toSet().takeIf { pendingSpawns.get() == 0 } }
             }
             if (deleted.isNotEmpty()) {
                 logger.info(logMarker, "Deleted ${deleted.size} orphan simulator clones: $deleted")

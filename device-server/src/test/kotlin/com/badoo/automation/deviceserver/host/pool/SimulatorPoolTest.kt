@@ -45,8 +45,11 @@ class SimulatorPoolTest {
         val spawned = mutableListOf<FakeClone>()
         val disposed = mutableListOf<Pair<SpawnedSimulator, String>>()
         var failWith: Exception? = null
+        // Runs inside spawn, as another thread would while the node lock is released for simctl clone.
+        var duringSpawn: (() -> Unit)? = null
 
         override fun spawn(spec: PoolSpec): SpawnedSimulator {
+            duringSpawn?.let { duringSpawn = null; it() }
             failWith?.let { throw it }
             return FakeClone(spawned.size).also { spawned.add(it) }.spawned
         }
@@ -218,6 +221,47 @@ class SimulatorPoolTest {
         assertEquals(1, status.ready)
         assertEquals(0, status.failures)
         assertFalse(status.degraded)
+    }
+
+    @Test
+    fun oneFailureWhileOtherClonesBootIsNotDegraded() {
+        val pool = pool(limit = 3)
+        pool.refill(leased = 0)
+        lifecycle.spawned.first().state = DeviceState.FAILED
+
+        pool.tick(leased = 0)
+
+        val status = pool.status(leased = 0)
+        assertEquals(1, status.failures)
+        assertEquals(2, status.warming)
+        assertFalse(status.degraded)
+    }
+
+    @Test
+    fun cloneSpawnedWhileDrainingIsDisposed() {
+        val pool = pool(limit = 1)
+        lifecycle.duringSpawn = { pool.drain() }
+
+        pool.refill(leased = 0)
+
+        assertEquals(listOf(lifecycle.spawned.single().spawned), lifecycle.disposedClones())
+        assertEquals(0, pool.status(leased = 0).warming)
+    }
+
+    @Test
+    fun cloneInFlightHoldsCapacityAndShowsAsWarming() {
+        val pool = pool(limit = 2, maxSpawnsPerRefill = 1)
+        var warmingDuringSpawn = -1
+        lifecycle.duringSpawn = {
+            warmingDuringSpawn = pool.status(leased = 1).warming
+            pool.refill(leased = 1) // a concurrent refill sees the slot taken
+        }
+
+        pool.refill(leased = 1)
+
+        assertEquals(1, warmingDuringSpawn)
+        assertEquals(1, lifecycle.spawned.size)
+        assertEquals(1, pool.status(leased = 1).warming)
     }
 
     @Test

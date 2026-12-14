@@ -235,6 +235,8 @@ class DeviceManager(
     fun deleteReleaseDeviceWitForce(ref: DeviceRef, reason: String) {
         try {
             activeDevices.deleteSimulatorWithForce(ref, reason)
+        } catch (e: LeaseExpiredException) {
+            throw e
         } catch (e: DeviceNotFoundException) {
             logger.warn("Skipping $ref release because no node knows about it")
         }

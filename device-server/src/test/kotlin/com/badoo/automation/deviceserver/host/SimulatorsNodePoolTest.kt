@@ -7,6 +7,7 @@ import com.badoo.automation.deviceserver.data.DeviceRef
 import com.badoo.automation.deviceserver.data.DeviceState
 import com.badoo.automation.deviceserver.data.SimulatorStatusDTO
 import com.badoo.automation.deviceserver.host.management.PortAllocator
+import com.badoo.automation.deviceserver.host.management.errors.OverCapacityException
 import com.badoo.automation.deviceserver.host.management.PublicPortPool
 import com.badoo.automation.deviceserver.host.pool.BaseSimulatorMissingException
 import com.badoo.automation.deviceserver.host.pool.LeaseExpiredException
@@ -152,6 +153,81 @@ class SimulatorsNodePoolTest {
         assertEquals(DeviceState.CREATED, dto.state)
         assertEquals(spawnedBefore, udidCounter.get())
         assertEquals(1, node.poolStatus().leased)
+    }
+
+    @Test
+    fun relaysReachSimulatorsOverLoopback() {
+        val targets = mutableListOf<String>()
+        val node = node(limit = 1, relayFactory = { _, host, _ -> targets += host; mock() })
+        warmUp(node, ready = 1)
+
+        node.createDeviceForTests(caps)
+
+        assertEquals(listOf("127.0.0.1", "127.0.0.1", "127.0.0.1"), targets)
+    }
+
+    @Test
+    fun handOutAndReleaseDoNotWaitForAPoolClone() {
+        val node = node(limit = 3)
+        warmUp(node, ready = 2)
+        val cloning = CountDownLatch(1)
+        val finishClone = CountDownLatch(1)
+        whenever(simulatorProvider.createSimulatorClone(any(), any())) doAnswer {
+            cloning.countDown()
+            finishClone.await()
+            simulatorModel("CLONE-${udidCounter.incrementAndGet()}")
+        }
+        val first = node.createDeviceForTests(caps)
+        val releasing = Thread { node.deleteReleaseDeviceForTests(first.ref, "test") }.apply { start() }
+        try {
+            assertTrue(cloning.await(2, java.util.concurrent.TimeUnit.SECONDS)) // the refill is inside simctl clone
+            val requests = java.util.concurrent.Executors.newSingleThreadExecutor()
+            try {
+                val second = requests.submit<DeviceRef> { node.createDeviceForTests(caps).ref }
+                val ref = second.get(2, java.util.concurrent.TimeUnit.SECONDS)
+                requests.submit { node.deleteReleaseDeviceForTests(ref, "test") }.get(2, java.util.concurrent.TimeUnit.SECONDS)
+            } finally {
+                requests.shutdownNow()
+            }
+        } finally {
+            finishClone.countDown()
+            releasing.join(2000)
+        }
+    }
+
+    @Test
+    fun onDemandCreateCountsAPoolCloneStillInSimctl() {
+        val node = node(limit = 1)
+        val cloning = CountDownLatch(1)
+        val finishClone = CountDownLatch(1)
+        whenever(simulatorProvider.createSimulatorClone(any(), any())) doAnswer {
+            cloning.countDown()
+            finishClone.await()
+            simulatorModel("CLONE-${udidCounter.incrementAndGet()}")
+        }
+        val enabling = Thread { node.enablePool(spec) }.apply { start() }
+        try {
+            assertTrue(cloning.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            node.disablePool()
+
+            assertFailsWith<OverCapacityException> { node.createDeviceForTests(caps) }
+        } finally {
+            finishClone.countDown()
+            enabling.join(2000)
+        }
+    }
+
+    @Test
+    fun forceDeleteOfExpiredLeaseIsGone() {
+        val node = node(limit = 1)
+        node.enablePool(spec.copy(leaseTimeoutMinutes = 5))
+        states["CLONE-1"] = DeviceState.CREATED
+        node.reconcile()
+        val dto = node.createDeviceForTests(caps)
+        clock.now = clock.now.plus(Duration.ofMinutes(5))
+        node.reconcile()
+
+        assertFailsWith<LeaseExpiredException> { node.deleteSimulatorWithForce(dto.ref, "test") }
     }
 
     @Test
@@ -446,7 +522,10 @@ class SimulatorsNodePoolTest {
         return node.poolStatus().also { assertEquals(ready, it.ready) }
     }
 
-    private fun node(limit: Int = 2) = SimulatorsNode(
+    private fun node(
+        limit: Int = 2,
+        relayFactory: (Int, String, Int) -> TcpRelay = { _, _, _ -> mock() }
+    ) = SimulatorsNode(
         remote = remote,
         publicHostName = "host",
         simulatorLimit = limit,
@@ -460,7 +539,7 @@ class SimulatorsNodePoolTest {
         simulatorFactory = simulatorFactory,
         defaultLeaseTimeout = Duration.ofMinutes(60),
         clock = clock,
-        relayFactory = { _, _, _ -> mock<TcpRelay>() }
+        relayFactory = relayFactory
     ).also { nodes += it }
 
     private fun simulatorModel(udid: String) = SimulatorModel(

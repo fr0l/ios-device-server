@@ -24,6 +24,7 @@ import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import java.io.File
@@ -57,6 +58,12 @@ class SimulatorProviderTest {
         val all = listOf(base, namedClone, registeredClone, busyClone, foreign)
         whenever(repository.listDevices()).doReturn(mapOf("runtime" to all))
         whenever(repository.isClone(any())).doAnswer { Regex(".+ Clone \\d+").matches((it.arguments[0] as Simulator).name) }
+    }
+
+    @Test
+    fun deletesNothingWhileInUseIsUnknown() {
+        assertEquals(emptyList<String>(), provider.deleteOrphanClones { null })
+        verify(repository, never()).deleteSimulator(any())
     }
 
     @Test
@@ -207,6 +214,27 @@ class SimulatorProviderTest {
         assertEquals(clone, provider.createSimulatorClone(iPhone11Caps, emptySet()))
         verify(repository, never()).cloneSimulator(brokenBase)
         assertFalse(registry.getBaseSimulators().any { it.udid == brokenBase.udid })
+    }
+
+    @Test
+    fun parallelClonesCreateOneBaseSimulator() {
+        givenIPhone11Runtime()
+        val newBase = iPhone11Simulator("NEW-BASE", "iPhone 11")
+        val creating = java.util.concurrent.CountDownLatch(1)
+        whenever(repository.createSimulator("iPhone 11", iPhone11, iOs265)) doAnswer {
+            creating.countDown()
+            Thread.sleep(200) // the second clone request arrives while simctl creates the base
+            newBase
+        }
+        whenever(repository.findSimulatorByUdid(newBase.udid)).doReturn(newBase)
+        whenever(repository.cloneSimulator(newBase)).doAnswer { iPhone11Simulator("CLONE-${System.nanoTime()}", "iPhone 11 Clone") }
+
+        val first = Thread { provider.createSimulatorClone(iPhone11Caps, emptySet()) }.apply { start() }
+        creating.await(2, java.util.concurrent.TimeUnit.SECONDS)
+        provider.createSimulatorClone(iPhone11Caps, emptySet())
+        first.join(2000)
+
+        verify(repository, times(1)).createSimulator(any<String>(), any<DeviceType>(), any<SimulatorRuntime>())
     }
 
     @Test

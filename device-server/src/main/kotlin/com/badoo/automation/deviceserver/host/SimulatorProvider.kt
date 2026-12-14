@@ -42,7 +42,10 @@ class SimulatorProvider(
         }
     }
 
-    fun createBaseSimulator(desiredCaps: DesiredCapabilities): Simulator {
+    // Pool spawns run in parallel; one model and OS must still get exactly one base simulator.
+    private val baseSimulatorLock = Any()
+
+    fun createBaseSimulator(desiredCaps: DesiredCapabilities): Simulator = synchronized(baseSimulatorLock) {
         val deviceType: DeviceType = desiredCaps.toDeviceType(simulatorRepository)
         val runtime = desiredCaps.toRuntime(simulatorRepository)
 
@@ -51,7 +54,7 @@ class SimulatorProvider(
         val simulator = simulatorRepository.createSimulator(deviceType.name, deviceType, runtime)
             ?: throw RuntimeException("Failed to create base simulator with deviceName: ${desiredCaps.model ?: "null"}, deviceType: ${deviceType}, runtime: $runtime")
         simulatorRegistry.addBaseSimulator(simulator)
-        return simulator
+        simulator
     }
 
     fun createSimulatorClone(desiredCaps: DesiredCapabilities, usedUdids: Set<String>): Simulator {
@@ -59,11 +62,13 @@ class SimulatorProvider(
             return provideSimulatorByUdid(usedUdids = usedUdids, udid = desiredCaps.udid, simulators = simulatorRepository.listDevices().values.flatten())
         }
 
-        val baseSimulator = findBaseSimulator(desiredCaps)
-            // A laptop that never had this model and OS (or a new Xcode) gets its base simulator now
-            ?: createBaseSimulator(desiredCaps).also {
-                logger.info("Created base simulator ${it.udid} for ${it.deviceTypeIdentifier} and ${it.runtimeIdentifier}")
-            }
+        val baseSimulator = synchronized(baseSimulatorLock) {
+            findBaseSimulator(desiredCaps)
+                // A laptop that never had this model and OS (or a new Xcode) gets its base simulator now
+                ?: createBaseSimulator(desiredCaps).also {
+                    logger.info("Created base simulator ${it.udid} for ${it.deviceTypeIdentifier} and ${it.runtimeIdentifier}")
+                }
+        }
 
         val clone = simulatorRepository.cloneSimulator(baseSimulator) ?: throw RuntimeException("Unable to clone base simulator: $baseSimulator")
         simulatorRegistry.addClonedSimulator(clone)
@@ -72,7 +77,7 @@ class SimulatorProvider(
 
     /** Throws [BaseSimulatorMissingException] when no clone of [desiredCaps] could be raised; clones nothing. */
     fun checkCloneable(desiredCaps: DesiredCapabilities) {
-        findBaseSimulator(desiredCaps)
+        synchronized(baseSimulatorLock) { findBaseSimulator(desiredCaps) }
     }
 
     /** The registered base simulator, or null when there is none and one may be created. */
@@ -105,14 +110,15 @@ class SimulatorProvider(
      * Deletes clones left on disk (registered, or named like ours) that [inUse] does not hold, e.g. after a restart
      * or a failed release. Base simulators are never touched.
      */
-    fun deleteOrphanClones(inUse: () -> Set<UDID>): List<UDID> {
+    /** [inUse] returns null when the caller cannot tell which clones are in use now; nothing is deleted then. */
+    fun deleteOrphanClones(inUse: () -> Set<UDID>?): List<UDID> {
         val registeredClones = simulatorRegistry.getClonedSimulators().map { it.udid }.toSet()
         val baseSimulators = simulatorRegistry.getBaseSimulators().map { it.udid }.toSet()
         val clones = simulatorRepository.listDevices().values.flatten()
             .filter { (it.udid in registeredClones || simulatorRepository.isClone(it)) && it.udid !in baseSimulators }
             .map { it.udid }
         // Taken after listing, so a clone being created right now is either not listed or already in use.
-        val used = inUse()
+        val used = inUse() ?: return emptyList()
         return clones.filterNot { it in used }.filter { udid ->
             try {
                 simulatorRepository.shutdownSimulator(udid)

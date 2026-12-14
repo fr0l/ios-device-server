@@ -46,6 +46,21 @@ class PoolSpecTest {
     fun rejectsDeviceType() = assertFalse(spec.matches(caps(deviceType = DeviceType.Device)))
 
     @Test
+    fun rejectsOtherUseWda() {
+        assertFalse(spec.matches(caps().copy(useWda = true)))
+        assertTrue(spec.copy(useWda = true).matches(caps().copy(useWda = true)))
+    }
+
+    @Test
+    fun mismatchMessageNamesWda() {
+        assertEquals(
+            "Pool serves only iPhone 11 / iOS 26.5 clones without WDA; requested one with WDA. " +
+                "Disable the pool to get other devices.",
+            spec.mismatchMessage(caps().copy(useWda = true))
+        )
+    }
+
+    @Test
     fun mismatchMessageNamesBoth() {
         assertEquals(
             "Pool serves only iPhone 11 / iOS 26.5; requested iPhone 15 / iOS 26.5. " +

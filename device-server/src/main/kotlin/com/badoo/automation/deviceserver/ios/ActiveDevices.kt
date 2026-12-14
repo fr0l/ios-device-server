@@ -88,8 +88,12 @@ class ActiveDevices(
     fun deleteSimulatorWithForce(ref: DeviceRef, reason: String) {
         logger.debug("Deleting a device due to reason: $reason")
         val session = sessionByRef(ref)
-        session.node.deleteSimulatorWithForce(ref, reason)
-        unregisterDeleteDevice(session.ref)
+        try {
+            session.node.deleteSimulatorWithForce(ref, reason)
+        } finally {
+            // Force means the entry goes even when the lease already expired (410) or the delete failed.
+            unregisterDeleteDevice(session.ref)
+        }
     }
 
     fun releaseDevice(ref: DeviceRef, reason: String) {

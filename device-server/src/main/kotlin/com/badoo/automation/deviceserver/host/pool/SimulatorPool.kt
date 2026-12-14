@@ -9,7 +9,10 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 
-/** Raises and disposes pool clones; both calls return without waiting for boot or delete. */
+/**
+ * Raises and disposes pool clones; both calls return without waiting for boot or delete. [spawn] may release the
+ * caller's lock while simctl clones, so the pool keeps no state across that call except its in-flight count.
+ */
 interface CloneLifecycle {
     fun spawn(spec: PoolSpec): SpawnedSimulator
     fun dispose(clone: SpawnedSimulator, reason: String)
@@ -36,6 +39,8 @@ class SimulatorPool(
 
     private val ready = ArrayDeque<SpawnedSimulator>()
     private val warming = mutableListOf<SpawnedSimulator>()
+    // Clones being raised by simctl right now; they hold capacity like warming ones.
+    private var spawning = 0
     private var draining = false
     private var consecutiveFailures = 0
     private var lastError: String? = null
@@ -47,9 +52,18 @@ class SimulatorPool(
     fun refill(leased: Int) {
         if (draining || fatalError != null || clock.instant() < nextSpawnAllowedAt) return
 
-        repeat(minOf(maxSpawnsPerRefill, limit - (ready.size + warming.size + leased))) {
+        repeat(maxSpawnsPerRefill) {
+            // Re-checked per spawn: the lock may have been released during the previous one.
+            if (draining || fatalError != null || ready.size + warming.size + spawning + leased >= limit) return
+            spawning++
             try {
-                warming.add(lifecycle.spawn(spec))
+                val clone = try {
+                    lifecycle.spawn(spec)
+                } finally {
+                    spawning--
+                }
+                // Drained while simctl cloned: nobody would ever hand this clone out.
+                if (draining) lifecycle.dispose(clone, "pool drained") else warming.add(clone)
             } catch (e: BaseSimulatorMissingException) {
                 logger.error("Pool for ${spec.model} / ${spec.os} cannot raise clones: ${e.message}", e)
                 fatalError = e.message
@@ -108,9 +122,10 @@ class SimulatorPool(
 
     fun status(leased: Int): PoolStatusCounts = PoolStatusCounts(
         ready = ready.size,
-        warming = warming.size,
+        warming = warming.size + spawning,
         failures = consecutiveFailures,
-        degraded = ready.isEmpty() && consecutiveFailures > 0,
+        // Nothing to hand out and nothing on the way: a failure alone, while other clones boot, is not degraded.
+        degraded = ready.isEmpty() && warming.isEmpty() && spawning == 0 && (consecutiveFailures > 0 || fatalError != null),
         lastError = fatalError ?: lastError
     )
 

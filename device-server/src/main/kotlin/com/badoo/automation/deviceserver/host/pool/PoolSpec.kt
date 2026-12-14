@@ -17,10 +17,13 @@ data class PoolSpec(
         caps.udid.isNullOrBlank() &&
             isSameSimulator(caps) &&
             caps.requestedDeviceType == DeviceType.Simulator &&
-            caps.isSimulatorClone
+            caps.isSimulatorClone &&
+            caps.useWda == useWda
 
     fun mismatchMessage(caps: DesiredCapabilities): String {
-        val mismatch = if (isSameSimulator(caps)) {
+        val mismatch = if (isSameSimulator(caps) && isCloneRequest(caps)) {
+            "Pool serves only $model / $os clones ${wdaLabel(useWda)}; requested one ${wdaLabel(caps.useWda)}"
+        } else if (isSameSimulator(caps)) {
             "Pool serves only cloned simulators of $model / $os; requested ${otherKindOf(caps)}"
         } else {
             "Pool serves only $model / $os; requested ${caps.model ?: "any model"} / ${caps.os ?: "any OS"}"
@@ -41,6 +44,11 @@ data class PoolSpec(
 
     private fun isSameSimulator(caps: DesiredCapabilities): Boolean =
         caps.model == model && caps.osVersion == osVersion
+
+    private fun isCloneRequest(caps: DesiredCapabilities): Boolean =
+        caps.udid.isNullOrBlank() && caps.requestedDeviceType == DeviceType.Simulator && caps.isSimulatorClone
+
+    private fun wdaLabel(wda: Boolean): String = if (wda) "with WDA" else "without WDA"
 
     private fun otherKindOf(caps: DesiredCapabilities): String = when {
         !caps.udid.isNullOrBlank() -> "udid ${caps.udid}"

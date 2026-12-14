@@ -13,7 +13,9 @@ class PoolModeController(
     private val limit: Int,
     private val defaultLeaseTimeout: Duration,
     private val lifecycle: CloneLifecycle,
-    private val clock: Clock
+    private val clock: Clock,
+    // Read after a spawn, which may release the node lock, so the count passed in can be stale by then.
+    private val currentLeases: () -> Int
 ) {
     private val logger = LoggerFactory.getLogger(javaClass.simpleName)
     private val stateMachine = PoolModeStateMachine()
@@ -65,7 +67,7 @@ class PoolModeController(
     fun refill(leased: Int) {
         if (state != PoolState.Pool) return
         pool?.refill(occupied(leased))
-        disableOnFatalError(leased)
+        disableOnFatalError()
     }
 
     /** Applies the transition only; the caller refills off the request thread. */
@@ -82,7 +84,7 @@ class PoolModeController(
             retired.status(0).warming == 0
         }
         pool?.tick(occupied(leased))
-        disableOnFatalError(leased)
+        disableOnFatalError()
     }
 
     fun status(leased: Int): PoolStatusDto {
@@ -115,12 +117,12 @@ class PoolModeController(
         }
     }
 
-    private fun disableOnFatalError(leased: Int) {
+    private fun disableOnFatalError() {
         val error = pool?.fatalError ?: return
         if (state != PoolState.Pool) return
         logger.error("Pool disables itself: $error")
         lastFatalError = error
-        disable(leased)
+        disable(currentLeases())
     }
 
     // Retired warming clones are still alive, so they hold slots of the new pool too.
