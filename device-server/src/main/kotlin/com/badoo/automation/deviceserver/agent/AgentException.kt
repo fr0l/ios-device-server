@@ -5,6 +5,7 @@ enum class AgentErrorCode(val code: String, val httpStatus: Int) {
     NotFound("not_found", 404),
     Conflict("conflict", 409),
     DriverUnavailable("driver_unavailable", 503),
+    DriverError("driver_error", 502),
     SelectorNotFound("selector_not_found", 404),
     Timeout("timeout", 408),
     InvalidArgument("invalid_argument", 422),
