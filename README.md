@@ -73,6 +73,55 @@ Release device by reference
 curl -X DELETE http://localhost:4567/devices/${DEVICE_REF}
 ```
 
+## Authentication
+
+Without an `auth` block in the config every request runs as `anonymous` with every scope, as in earlier versions.
+With it, requests send `Authorization: Bearer <token>`; `GET /status`, `/status/health` and
+`/status/health/metrics` stay open.
+
+```json
+{
+  "auth": { "required": true, "tokens_file": "/usr/local/etc/device-server/tokens.json", "default_lease_quota": 3 },
+  "artifacts": {
+    "allowed_hosts": ["ci.example.com"],
+    "allowed_path_prefixes": ["/repository/download/Project_SimulatorApp"]
+  }
+}
+```
+
+The tokens file holds token hashes, never tokens, and must be readable by the server's user only (`chmod 600`).
+The server re-reads it when it changes, so tokens rotate without a restart.
+
+```json
+{
+  "principals": [
+    { "name": "ci", "token_sha256": "<sha256 hex>", "scopes": ["lease", "tests"], "lease_quota": 9 },
+    { "name": "ops", "token_sha256": "<sha256 hex>", "scopes": ["admin"] }
+  ]
+}
+```
+
+```bash
+token=$(openssl rand -hex 32)
+printf %s "$token" | shasum -a 256
+```
+
+| Scope | Allows |
+|---|---|
+| `lease` | create, list, drive and release its own leases (`/devices/**`) |
+| `tests` | test runs |
+| `admin` | everything, including other principals' leases, `POST /quitquitquit`, `POST`/`DELETE /pool`, `deploy_app`, `reset_app_bundle_cache`, `DELETE /devices/{ref}/force` |
+
+A lease belongs to the principal that created it; others get 403. `DELETE /devices` releases the caller's leases only.
+A principal holding `lease_quota` live leases gets 429 on the next create. During a rollout, `"required": false`
+lets requests without a valid token run as `anonymous` with `anonymous_scopes` (default `["lease"]`).
+
+Mutating calls and rejected calls are logged by the `audit` logger with principal, method, path, lease, status and
+client IP. Route it to its own appender in the logback config to keep the events apart.
+
+`deploy_app` downloads only from `artifacts.allowed_hosts` (absent: any http(s) host) and checks every redirect,
+caps download and unzipped size, and accepts an optional `"sha256"` that the archive must match (422 otherwise).
+
 Ruby sample
 ```ruby
 require 'ios-device-server-client/remote_device'

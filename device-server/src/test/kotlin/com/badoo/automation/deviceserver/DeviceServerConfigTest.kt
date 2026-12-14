@@ -135,4 +135,31 @@ class DeviceServerConfigTest {
 
         assertEquals(Duration.ofSeconds(3600), config.deviceLeaseTimeout)
     }
+
+    @Test
+    fun shouldDeserializeAuthAndArtifacts() {
+        val json = """
+            {
+                "auth": { "required": false, "tokens_file": "/etc/device-server/tokens.json", "default_lease_quota": 2 },
+                "artifacts": { "allowed_hosts": ["ci.example.com"], "max_download_bytes": 1000 }
+            }
+        """.trimIndent()
+
+        val config = JsonMapper().fromJson<DeviceServerConfig>(json)
+
+        assertEquals(false, config.auth?.required)
+        assertEquals("/etc/device-server/tokens.json", config.auth?.tokensFile)
+        assertEquals(2, config.auth?.defaultLeaseQuota)
+        assertEquals(setOf("lease"), config.auth?.anonymousScopes)
+        assertEquals(listOf("ci.example.com"), config.artifacts.allowedHosts)
+        assertEquals(1000L, config.artifacts.maxDownloadBytes)
+    }
+
+    @Test
+    fun authAndArtifactsDefaultToLegacyBehaviour() {
+        val config = JsonMapper().fromJson<DeviceServerConfig>("{}")
+
+        assertNull(config.auth)
+        assertNull(config.artifacts.allowedHosts)
+    }
 }

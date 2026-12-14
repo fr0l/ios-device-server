@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased — authentication, lease ownership, audit log and artifact limits
+
+- **Breaking when `auth` is configured:** requests need `Authorization: Bearer <token>`; tokens are listed by SHA-256
+  in a 0600 `auth.tokens_file` with `lease`, `tests` and `admin` scopes. `GET /status`, `/status/health` and
+  `/status/health/metrics` stay open. Without an `auth` block nothing changes: every caller is `anonymous` with
+  every scope. `auth.required: false` lets token-less callers in as `anonymous` with `auth.anonymous_scopes`.
+  The Ruby client's `Bearer base64(token)` header is accepted.
+- Leases belong to the principal that created them: other principals get 403, `GET /devices` lists the caller's
+  leases (admin: all), and `DELETE /devices` releases only the caller's leases. Before, it released every client's.
+- Per-principal lease quota (`auth.default_lease_quota`, default 3, or `lease_quota` per principal); over it, a create
+  gets 429.
+- Admin scope for `/quitquitquit`, `POST`/`DELETE /pool`, `deploy_app`, `reset_app_bundle_cache` and
+  `DELETE /devices/{ref}/force`. `/quitquitquit` is a `POST`; `GET` still works but is deprecated.
+- Audit events on the `audit` logger for every mutating call and every 401/403, with principal, lease, status and
+  client IP; `deploy_app` adds the artifact URL (without credentials or query) and its sha256.
+- `deploy_app` downloads only from `artifacts.allowed_hosts` / `allowed_path_prefixes`, re-checks every redirect,
+  rejects `file:` and credentials in URLs, caps the download (`max_download_bytes`, 5 GiB) and the unzipped size
+  (`max_extracted_bytes`, 20 GiB), and verifies an optional `sha256` (422 on mismatch). It returns `{"sha256": ...}`.
+- Zip extraction rejects entries outside the destination (zip-slip), too many entries and oversized expansion.
+
 ## Unreleased — agent API (contract v1)
 
 - Agent API on simulator leases, every response tagged `X-Agent-Api-Version: 1`. Errors keep the `error` envelope and

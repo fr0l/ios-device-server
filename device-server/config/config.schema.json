@@ -57,6 +57,27 @@
           }
         }
       }
+    },
+    "auth": {
+      "description": "Bearer-token authentication. Absent: no authentication, every caller is \"anonymous\" with every scope.",
+      "type": "object",
+      "properties": {
+        "required": { "description": "Default true. False: a request without a valid token runs as \"anonymous\".", "type": "boolean" },
+        "tokens_file": { "description": "JSON {\"principals\": [{\"name\", \"token_sha256\", \"scopes\", \"lease_quota\"}]}, mode 0600, re-read when it changes.", "type": "string" },
+        "default_lease_quota": { "description": "Concurrent leases of a principal without its own lease_quota. Default 3.", "type": "integer", "minimum": 0 },
+        "anonymous_scopes": { "description": "Scopes of \"anonymous\" when required is false. Default [\"lease\"].", "type": "array", "items": { "enum": ["lease", "tests", "admin"] } },
+        "anonymous_lease_quota": { "description": "Absent: no quota for \"anonymous\".", "type": "integer", "minimum": 0 }
+      }
+    },
+    "artifacts": {
+      "description": "Limits on app archives downloaded by POST /devices/deploy_app. Every field is optional.",
+      "type": "object",
+      "properties": {
+        "allowed_hosts": { "description": "\"host\" or \"host:port\". Absent: any http(s) host; empty: none.", "type": "array", "items": { "type": "string" } },
+        "allowed_path_prefixes": { "description": "URL path prefixes, e.g. \"/repository/download/<build configuration id>\". Empty: any path.", "type": "array", "items": { "type": "string" } },
+        "max_download_bytes": { "description": "Default 5 GiB.", "type": "integer", "minimum": 1 },
+        "max_extracted_bytes": { "description": "Default 20 GiB.", "type": "integer", "minimum": 1 }
+      }
     }
   }
 }
