@@ -273,10 +273,8 @@ class DevicesController(private val deviceManager: DeviceManager) {
         return deviceManager.getEnvironmentVariable(ref, variableName)
     }
 
-    fun deployApplication(appBundleDto: AppBundleDeployDto): EmptyMap {
-        deviceManager.deployApplication(appBundleDto)
-        return happy
-    }
+    fun deployApplication(appBundleDto: AppBundleDeployDto): Map<String, String> =
+        mapOf("sha256" to deviceManager.deployApplication(appBundleDto))
 
     fun resetAppBundleCache(): EmptyMap {
         deviceManager.resetAppBundleCache()

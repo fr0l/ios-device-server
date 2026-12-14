@@ -1,41 +1,48 @@
 package com.badoo.automation.deviceserver.host.management
 
-import com.badoo.automation.deviceserver.ApplicationConfiguration
 import com.badoo.automation.deviceserver.util.CustomHttpClient
 import net.logstash.logback.marker.MapEntriesAppendingMarker
 import okhttp3.Request
+import okhttp3.Response
 import org.slf4j.Logger
 import java.io.File
 import java.io.IOException
 import java.lang.RuntimeException
 import java.net.URL
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
+import java.security.DigestInputStream
+import java.security.MessageDigest
 import java.time.Duration
 import java.util.concurrent.TimeUnit
-import java.util.zip.ZipFile
 import kotlin.system.measureNanoTime
 
 class ApplicationBundle(
-    val appUrl: URL
+    val appUrl: URL,
+    private val policy: ArtifactPolicy,
+    private val cacheDirectory: File,
+    private val expectedSha256: String? = null
 ) {
     val bundleZip: File by lazy {
         val file = File(appUrl.file)
-        File.createTempFile("${file.nameWithoutExtension}.", ".${file.extension}", ApplicationConfiguration().appBundleCachePath)
+        File.createTempFile("${file.nameWithoutExtension}.", ".${file.extension}", cacheDirectory)
     }
     private val unzipDirectory by lazy { File(bundleZip.parent, bundleZip.nameWithoutExtension) }
     var appDirectory: File? = null
+
+    /** SHA-256 of the downloaded archive, lowercase hex; set by [downloadApp]. */
+    var sha256: String? = null
+        private set
+
+    // Redirects are followed by hand so that every hop is checked against the policy
     private val httpClient = CustomHttpClient.client
         .newBuilder()
-        .followRedirects(true)
-        .followRedirects(true)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .connectTimeout(Duration.ofMinutes(1))
         .readTimeout(Duration.ofMinutes(4))
         .writeTimeout(Duration.ofMinutes(1))
         .callTimeout(Duration.ofMinutes(6))
         .build()
-
-    private var bundleZipSize: Long = -1
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -51,11 +58,12 @@ class ApplicationBundle(
     }
 
     fun downloadApp(logger: Logger, marker: MapEntriesAppendingMarker) {
+        policy.check(appUrl)
         val attempts = 5
         repeat(attempts) { attempt ->
             try {
                 logger.info(marker, "Download app from url started (attempt ${attempt + 1}) URL: [$appUrl]")
-                performDownload(appUrl, logger, marker)
+                performDownload(logger, marker)
                 logger.info(marker, "Download app from url ended successfully (attempt ${attempt + 1}) URL: [$appUrl]")
                 return
             } catch (e: IOException) {
@@ -73,7 +81,7 @@ class ApplicationBundle(
         unzipDirectory.deleteRecursively()
 
         val nanos = measureNanoTime {
-            unzipApp(bundleZip, unzipDirectory)
+            SafeZipExtractor.extract(bundleZip, unzipDirectory, policy.maxExtractedBytes)
         }
 
         logger.debug(marker, "Unzipped app successfully. Took ${TimeUnit.NANOSECONDS.toSeconds(nanos)} seconds")
@@ -86,62 +94,75 @@ class ApplicationBundle(
         appDirectory = File(unzipDirectory, unzipped.first())
     }
 
-    private fun unzipApp(zipFile: File, unzipDirectory: File) {
-        unzipDirectory.mkdirs()
-
-        ZipFile(zipFile.absolutePath).use { zip ->
-            zip.entries().asSequence().forEach { zipEntry ->
-                val unzippedFile = File(unzipDirectory, zipEntry.name)
-
-                if (zipEntry.isDirectory) {
-                    unzippedFile.mkdirs()
-                } else {
-                    zip.getInputStream(zipEntry).use { input ->
-                        unzippedFile.outputStream().use { out -> input.copyTo(out) }
-                    }
-                }
-            }
-        }
-    }
-
-    private fun performDownload(url: URL, logger: Logger, marker: MapEntriesAppendingMarker) {
-        val request: Request = Request.Builder()
-            .get()
-            .url(url)
-            .build()
-
+    private fun performDownload(logger: Logger, marker: MapEntriesAppendingMarker) {
         try {
-            val httpCall = httpClient.newCall(request)
-            val outPath = bundleZip.toPath()
-
-            httpCall.execute().use { response ->
+            openFollowingRedirects(appUrl).use { response ->
                 if (response.code != 200) {
-                    val message = "Unable to download binary from $url. Response code: ${response.code}. Headers: ${response.headers}. Body: ${response.peekBody(1024).string()}"
+                    val message = "Unable to download binary from $appUrl. Response code: ${response.code}. Body: ${response.peekBody(1024).string()}"
                     logger.error(marker, message)
                     throw IOException(message)
                 }
 
-                val contentLength = response.headers.get("Content-Length")?.toInt() ?: -1
-                val responseBody = response.body
-                    ?: throw IOException("Response body is null for $url")
-                responseBody.byteStream().use { inputStream ->
-                    Files.copy(inputStream, outPath, StandardCopyOption.REPLACE_EXISTING)
+                val contentLength = response.body.contentLength()
+                if (contentLength > policy.maxDownloadBytes) {
+                    throw ArtifactRejectedException("Artifact is $contentLength bytes, over the artifacts.max_download_bytes limit")
                 }
 
-                val downloadLength = bundleZip.length()
-                if (contentLength > 0 && downloadLength != contentLength.toLong()) {
+                val digest = MessageDigest.getInstance("SHA-256")
+                val downloadLength = DigestInputStream(response.body.byteStream(), digest).use { input ->
+                    bundleZip.outputStream().use { output -> copyLimited(input, output) }
+                }
+
+                if (contentLength > 0 && downloadLength != contentLength) {
                     val message = "Downloaded file size ($downloadLength) different from Content-Length ($contentLength)"
                     logger.error(marker, message)
                     throw IOException(message)
                 }
 
-                bundleZipSize = downloadLength
+                val actual = digest.digest().toHexString()
+                if (expectedSha256 != null && !expectedSha256.equals(actual, ignoreCase = true)) {
+                    throw ArtifactChecksumMismatchException("Artifact sha256 is $actual, expected $expectedSha256")
+                }
+                sha256 = actual
             }
-        } catch (e: IOException) {
-            val message = "Failed to download binary from $url. Error: ${e.message}"
-            logger.error(marker, message, e)
+        } catch (e: Exception) {
+            logger.error(marker, "Failed to download binary from $appUrl. Error: ${e.message}", e)
             Files.deleteIfExists(bundleZip.toPath())
             throw e
         }
+    }
+
+    private fun openFollowingRedirects(url: URL): Response {
+        var current = url
+        repeat(MAX_REDIRECTS + 1) {
+            val response = httpClient.newCall(Request.Builder().get().url(current).build()).execute()
+            if (!response.isRedirect) return response
+
+            val location = response.header("Location")
+            val next = location?.let { response.request.url.resolve(it) }?.toUrl()
+            response.close()
+            if (next == null) throw IOException("Redirect from $current without a valid Location")
+            policy.check(next)
+            current = next
+        }
+        throw IOException("More than $MAX_REDIRECTS redirects from $url")
+    }
+
+    private fun copyLimited(input: java.io.InputStream, output: java.io.OutputStream): Long {
+        val buffer = ByteArray(64 * 1024)
+        var copied = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) return copied
+            copied += read
+            if (copied > policy.maxDownloadBytes) {
+                throw ArtifactRejectedException("Artifact is over the artifacts.max_download_bytes limit")
+            }
+            output.write(buffer, 0, read)
+        }
+    }
+
+    private companion object {
+        const val MAX_REDIRECTS = 5
     }
 }

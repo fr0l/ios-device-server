@@ -376,39 +376,39 @@ class DeviceManager(
         return activeDevices.getNodeFor(ref).appInstallationStatus(ref)
     }
 
-    private val appBinariesCache: MutableMap<String, File> = ConcurrentHashMap(200)
+    private val artifactPolicy = ArtifactPolicy(config.artifacts)
+    private val deployedSha256: MutableMap<String, String> = ConcurrentHashMap()
 
+    /** Downloads the app archive into the cache of every node and returns its sha256. */
     @Synchronized
-    fun deployApplication(dto: AppBundleDeployDto) {
-        if (isApplicationDeployed(dto)) {
-            logger.debug("Application ${dto.appUrl} is already deployed on all nodes. Skipping deployment.")
-            return
+    fun deployApplication(dto: AppBundleDeployDto): String {
+        val appBundle = ApplicationBundle(URI(dto.appUrl).toURL(), artifactPolicy, appConfig.appBundleCachePath, dto.sha256)
+        artifactPolicy.check(appBundle.appUrl)
+        deployedSha256[dto.appUrl]?.let { deployed ->
+            val sameContent = dto.sha256 == null || dto.sha256.equals(deployed, ignoreCase = true)
+            if (sameContent && nodes.all { it.isApplicationDeployed(appBundle) }) {
+                logger.debug("Application ${dto.appUrl} is already deployed on all nodes. Skipping deployment.")
+                return deployed
+            }
         }
         val marker = MapEntriesAppendingMarker(mapOf("operation" to "app_deploy"))
-        val appBundle = acquireBundle(dto, marker)
+        downloadApplicationBinary(marker, appBundle)
+        appBundle.unpack(logger, marker)
 
         logger.debug(marker, "Starting to deploy application ${dto.appUrl}")
 
         nodes.forEach { it.deployApplication(appBundle) }
+        val sha256 = checkNotNull(appBundle.sha256) { "Downloaded bundle has no sha256" }
+        deployedSha256[dto.appUrl] = sha256
 
         logger.debug(marker, "Successfully deployed application ${dto.appUrl}")
-    }
-
-    private fun isApplicationDeployed(dto: AppBundleDeployDto): Boolean {
-        val appBundle = ApplicationBundle(URI(dto.appUrl).toURL())
-        return nodes.all { it.isApplicationDeployed(appBundle) }
-    }
-
-    private fun acquireBundle(dto: AppBundleDeployDto, marker: MapEntriesAppendingMarker): ApplicationBundle {
-        val appBundle = ApplicationBundle(URI(dto.appUrl).toURL())
-        downloadApplicationBinary(marker, appBundle)
-        appBundle.unpack(logger, marker)
-        return appBundle
+        return sha256
     }
 
     fun resetAppBundleCache() {
         val marker = MapEntriesAppendingMarker(mapOf("operation" to "app_cleanup"))
         nodes.forEach { it.resetAppBundleCache() }
+        deployedSha256.clear()
         try {
             with(appConfig.appBundleCachePath) {
                 deleteRecursivelyIfExist(logger, marker)

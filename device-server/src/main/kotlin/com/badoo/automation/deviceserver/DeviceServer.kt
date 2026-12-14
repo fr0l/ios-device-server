@@ -120,6 +120,9 @@ private suspend fun shutDown(call: ApplicationCall) {
 fun Application.module() {
     val config = serverConfig()
     val authenticator = authenticator(config.auth)
+    if (config.artifacts.allowedHosts == null) {
+        logger.warn("artifacts.allowed_hosts is not set: app archives may be downloaded from any http(s) host")
+    }
     val startTime = System.nanoTime()
 
     val appConfiguration = ApplicationConfiguration()
@@ -225,7 +228,10 @@ fun Application.module() {
             post("deploy_app") {
                 call.requireScope(Scope.ADMIN)
                 val appBundle = jsonContent<AppBundleDeployDto>(call)
-                call.respond(devicesController.deployApplication(appBundle))
+                call.auditDetail("app_url", redactUrl(appBundle.appUrl))
+                val deployed = devicesController.deployApplication(appBundle)
+                deployed["sha256"]?.let { call.auditDetail("artifact_sha256", it) }
+                call.respond(deployed)
             }
             post("reset_app_bundle_cache") {
                 call.requireScope(Scope.ADMIN)

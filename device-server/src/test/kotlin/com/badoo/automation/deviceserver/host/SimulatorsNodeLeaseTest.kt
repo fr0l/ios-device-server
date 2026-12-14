@@ -167,7 +167,7 @@ class SimulatorsNodeLeaseTest {
 
         val activeDevices = ActiveDevices()
         activeDevices.registerDevice(dto.ref, node, "user")
-        val manager = DeviceManager(mock<DeviceServerConfig>(), mock<ApplicationConfiguration>(), mock(), activeDevices)
+        val manager = DeviceManager(DeviceServerConfig(), mock<ApplicationConfiguration>(), mock(), activeDevices)
 
         assertFailsWith<LeaseExpiredException> { manager.deleteReleaseDevice(dto.ref, "test") }
         assertTrue(activeDevices.deviceRefs().isEmpty())
@@ -309,7 +309,7 @@ class SimulatorsNodeLeaseTest {
         node.reconcile()
         val activeDevices = ActiveDevices()
         activeDevices.registerDevice(dto.ref, node, "user")
-        val manager = DeviceManager(mock<DeviceServerConfig>(), mock<ApplicationConfiguration>(), mock(), activeDevices)
+        val manager = DeviceManager(DeviceServerConfig(), mock<ApplicationConfiguration>(), mock(), activeDevices)
 
         assertTrue(manager.getDeviceRefs().isEmpty())
 

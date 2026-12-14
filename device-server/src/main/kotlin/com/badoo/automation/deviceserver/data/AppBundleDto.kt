@@ -34,7 +34,11 @@ data class AppBundleDeployDto(
     val appUrl: String,
 
     @JsonProperty("dsym_url")
-    val dsymUrl: String?
+    val dsymUrl: String?,
+
+    /** Expected SHA-256 of the archive; the download is rejected when it differs. */
+    @JsonProperty("sha256")
+    val sha256: String? = null
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
