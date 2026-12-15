@@ -33,6 +33,7 @@ import io.ktor.http.contentType
 import io.ktor.serialization.jackson.jackson
 import io.ktor.server.application.install
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
@@ -71,7 +72,10 @@ class AgentRoutesTest {
         application {
             install(ContentNegotiation) { jackson() }
             installStatusPages()
-            routing { agentRoutes(agent) }
+            routing {
+                route("artifacts") { agentArtifactRoutes(agent) }
+                route("devices/{ref}") { agentLeaseRoutes(agent) }
+            }
         }
         test()
     }

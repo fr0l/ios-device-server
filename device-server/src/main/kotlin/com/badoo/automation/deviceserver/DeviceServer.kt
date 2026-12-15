@@ -1,7 +1,8 @@
 package com.badoo.automation.deviceserver
 
 import com.badoo.automation.deviceserver.agent.AgentModule
-import com.badoo.automation.deviceserver.agent.agentRoutes
+import com.badoo.automation.deviceserver.agent.agentArtifactRoutes
+import com.badoo.automation.deviceserver.agent.agentLeaseRoutes
 import com.badoo.automation.deviceserver.audit.AuditLog
 import com.badoo.automation.deviceserver.audit.auditDetail
 import com.badoo.automation.deviceserver.audit.redactUrl
@@ -209,7 +210,10 @@ fun Application.module() {
         }
 
         poolRoutes(poolController)
-        agentRoutes(agent)
+        route("artifacts") {
+            install(RequireScope) { scope = Scope.LEASE }
+            agentArtifactRoutes(agent)
+        }
 
         route("devices") {
             install(RequireScope) { scope = Scope.LEASE }
@@ -243,6 +247,7 @@ fun Application.module() {
             }
             route("{ref}") {
                 install(LeaseOwnership) { ownerOf = devicesController::leaseOwner }
+                agentLeaseRoutes(agent)
                 get {
                     val device: DeviceDTO = devicesController.getDeviceContactDetails(param(call, "ref"))
                     call.respond(device)

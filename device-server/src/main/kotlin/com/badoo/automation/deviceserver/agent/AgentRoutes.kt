@@ -53,118 +53,117 @@ private data class RecordRequest(@JsonProperty("max_duration_s") val maxDuration
 @JsonIgnoreProperties(ignoreUnknown = true)
 private data class BundleRequest(@JsonProperty("bundle_id") val bundleId: String)
 
-/** Agent API routes (contract v1): artifacts, apps, observation and UI interaction on leases. */
-fun Route.agentRoutes(agent: AgentModule) {
-    route("artifacts") {
-        install(AgentApiVersionHeader)
-        get("teamcity/{build_id}") {
-            val buildId = call.parameters["build_id"]?.toLongOrNull() ?: invalidArgument("build_id must be a number")
-            call.respond(io { agent.artifacts.resolve(buildId) })
+/** Agent API (contract v1) `/artifacts` routes; mount under `route("artifacts")` with its scope check. */
+fun Route.agentArtifactRoutes(agent: AgentModule) {
+    install(AgentApiVersionHeader)
+    get("teamcity/{build_id}") {
+        val buildId = call.parameters["build_id"]?.toLongOrNull() ?: invalidArgument("build_id must be a number")
+        call.respond(io { agent.artifacts.resolve(buildId) })
+    }
+    post("prefetch") {
+        val source = call.body<AppSource>()
+        call.respond(io { agent.artifacts.fetch(source) })
+    }
+}
+
+/** Agent API (contract v1) routes of one lease; mount in the `devices/{ref}` route, below its ownership check. */
+fun Route.agentLeaseRoutes(agent: AgentModule) {
+    install(AgentApiVersionHeader)
+
+    get("screenshot") {
+        val format = when (call.query("format") ?: "png") {
+            "png" -> ScreenshotService.Format.Png
+            "jpeg", "jpg" -> ScreenshotService.Format.Jpeg
+            else -> invalidArgument("format must be png or jpeg")
         }
-        post("prefetch") {
-            val source = call.body<AppSource>()
-            call.respond(io { agent.artifacts.fetch(source) })
+        val scaled = when (call.query("size") ?: "full") {
+            "full" -> false
+            "scaled" -> true
+            else -> invalidArgument("size must be full or scaled")
+        }
+        val shot = io { agent.screenshots.capture(call.target(agent), format, scaled) }
+        call.response.header("X-Artifact-Url", agent.store.urlPath(call.ref, shot.file.name))
+        call.response.header(HttpHeaders.ContentType, shot.format.contentType)
+        call.respondFile(shot.file)
+    }
+    post("recordings") {
+        val request = call.body<RecordRequest>()
+        call.respond(io { agent.recordings.start(call.target(agent), Duration.ofSeconds(request.maxDurationS)) })
+    }
+    post("recordings/{id}/stop") {
+        val id = call.parameters["id"] ?: invalidArgument("recording id missing")
+        call.respond(io { agent.recordings.stop(call.ref, id) })
+    }
+    // Served without the lease: artifacts outlive it until their TTL.
+    get("artifacts/{name}") {
+        val file = agent.store.file(call.ref, call.parameters["name"] ?: invalidArgument("name missing"))
+        call.response.header(HttpHeaders.ContentDisposition, "attachment; filename=\"${file.name}\"")
+        call.respondFile(file)
+    }
+    get("app_log") {
+        val bundleId = call.query("bundle_id") ?: invalidArgument("bundle_id is required")
+        val text = io {
+            val target = call.target(agent)
+            agent.logs.appLog(target, agent.apps.executable(target, bundleId), call.since(DEFAULT_LOG_SINCE), call.tail())
+        }
+        call.respondText(text, ContentType.Text.Plain)
+    }
+    get("syslog/tail") {
+        val text = io { agent.logs.syslog(call.target(agent), call.since(DEFAULT_LOG_SINCE), call.tail()) }
+        call.respondText(text, ContentType.Text.Plain)
+    }
+    get("crash_logs") {
+        call.respond(io { agent.crashes.list(call.target(agent), call.query("bundle_id"), null, call.since(DEFAULT_CRASH_SINCE)) })
+    }
+
+    route("apps") {
+        get { call.respond(io { agent.apps.list(call.target(agent)) }) }
+        post("install") {
+            val body = call.body<JsonNode>()
+            val source: AppSource = parse(body)
+            val launch = body.get("launch")?.takeUnless { it.isNull }?.let { parse<AppService.LaunchRequest>(it) }
+            call.respond(io { agent.installFlow.install(call.target(agent), source, launch) })
+        }
+        post("launch") {
+            val request = call.body<AppService.LaunchRequest>()
+            call.respond(io { agent.apps.launch(call.target(agent), request) })
+        }
+        post("terminate") {
+            val request = call.body<BundleRequest>()
+            io { agent.apps.terminate(call.target(agent), request.bundleId) }
+            call.respond(OkResult())
+        }
+        delete("{bundle_id}") {
+            val bundleId = call.parameters["bundle_id"] ?: invalidArgument("bundle_id missing")
+            io { agent.apps.uninstall(call.target(agent), bundleId) }
+            call.respond(OkResult())
         }
     }
 
-    route("devices/{ref}") {
-        install(AgentApiVersionHeader)
-
-        get("screenshot") {
-            val format = when (call.query("format") ?: "png") {
-                "png" -> ScreenshotService.Format.Png
-                "jpeg", "jpg" -> ScreenshotService.Format.Jpeg
-                else -> invalidArgument("format must be png or jpeg")
-            }
-            val scaled = when (call.query("size") ?: "full") {
-                "full" -> false
-                "scaled" -> true
-                else -> invalidArgument("size must be full or scaled")
-            }
-            val shot = io { agent.screenshots.capture(call.target(agent), format, scaled) }
-            call.response.header("X-Artifact-Url", agent.store.urlPath(call.ref, shot.file.name))
-            call.response.header(HttpHeaders.ContentType, shot.format.contentType)
-            call.respondFile(shot.file)
-        }
-        post("recordings") {
-            val request = call.body<RecordRequest>()
-            call.respond(io { agent.recordings.start(call.target(agent), Duration.ofSeconds(request.maxDurationS)) })
-        }
-        post("recordings/{id}/stop") {
-            val id = call.parameters["id"] ?: invalidArgument("recording id missing")
-            call.respond(io { agent.recordings.stop(call.ref, id) })
-        }
-        // Served without the lease: artifacts outlive it until their TTL.
-        get("artifacts/{name}") {
-            val file = agent.store.file(call.ref, call.parameters["name"] ?: invalidArgument("name missing"))
-            call.response.header(HttpHeaders.ContentDisposition, "attachment; filename=\"${file.name}\"")
-            call.respondFile(file)
-        }
-        get("app_log") {
-            val bundleId = call.query("bundle_id") ?: invalidArgument("bundle_id is required")
-            val text = io {
-                val target = call.target(agent)
-                agent.logs.appLog(target, agent.apps.executable(target, bundleId), call.since(DEFAULT_LOG_SINCE), call.tail())
-            }
-            call.respondText(text, ContentType.Text.Plain)
-        }
-        get("syslog/tail") {
-            val text = io { agent.logs.syslog(call.target(agent), call.since(DEFAULT_LOG_SINCE), call.tail()) }
-            call.respondText(text, ContentType.Text.Plain)
-        }
-        get("crash_logs") {
-            call.respond(io { agent.crashes.list(call.target(agent), call.query("bundle_id"), null, call.since(DEFAULT_CRASH_SINCE)) })
-        }
-
-        route("apps") {
-            get { call.respond(io { agent.apps.list(call.target(agent)) }) }
-            post("install") {
-                val body = call.body<JsonNode>()
-                val source: AppSource = parse(body)
-                val launch = body.get("launch")?.takeUnless { it.isNull }?.let { parse<AppService.LaunchRequest>(it) }
-                call.respond(io { agent.installFlow.install(call.target(agent), source, launch) })
-            }
-            post("launch") {
-                val request = call.body<AppService.LaunchRequest>()
-                call.respond(io { agent.apps.launch(call.target(agent), request) })
-            }
-            post("terminate") {
-                val request = call.body<BundleRequest>()
-                io { agent.apps.terminate(call.target(agent), request.bundleId) }
-                call.respond(OkResult())
-            }
-            delete("{bundle_id}") {
-                val bundleId = call.parameters["bundle_id"] ?: invalidArgument("bundle_id missing")
-                io { agent.apps.uninstall(call.target(agent), bundleId) }
-                call.respond(OkResult())
+    route("ui") {
+        get("tree") {
+            val options = UiTreeView.Options(
+                visibleOnly = call.query("visible_only")?.toBooleanStrictOrNull() ?: true,
+                maxDepth = call.query("max_depth")?.let { it.toIntOrNull() ?: invalidArgument("max_depth must be a number") },
+                maxNodes = call.query("max_nodes")?.let { it.toIntOrNull() ?: invalidArgument("max_nodes must be a number") } ?: DEFAULT_MAX_NODES,
+                match = call.query("match")
+            )
+            val view = io { agent.interaction.tree(call.target(agent), options) }
+            when (call.query("format") ?: "compact") {
+                "compact" -> call.respondText(UiTreeView.compact(view), ContentType.Text.Plain)
+                "json" -> call.respond(mapOf("tree" to view.root, "truncated" to view.truncated))
+                else -> invalidArgument("format must be compact or json")
             }
         }
-
-        route("ui") {
-            get("tree") {
-                val options = UiTreeView.Options(
-                    visibleOnly = call.query("visible_only")?.toBooleanStrictOrNull() ?: true,
-                    maxDepth = call.query("max_depth")?.let { it.toIntOrNull() ?: invalidArgument("max_depth must be a number") },
-                    maxNodes = call.query("max_nodes")?.let { it.toIntOrNull() ?: invalidArgument("max_nodes must be a number") } ?: DEFAULT_MAX_NODES,
-                    match = call.query("match")
-                )
-                val view = io { agent.interaction.tree(call.target(agent), options) }
-                when (call.query("format") ?: "compact") {
-                    "compact" -> call.respondText(UiTreeView.compact(view), ContentType.Text.Plain)
-                    "json" -> call.respond(mapOf("tree" to view.root, "truncated" to view.truncated))
-                    else -> invalidArgument("format must be compact or json")
-                }
-            }
-            post("tap") { call.interact<PointerRequest>(agent, agent.interaction::tap) }
-            post("long_press") { call.interact<PointerRequest>(agent, agent.interaction::longPress) }
-            post("type") { call.interact<TypeRequest>(agent, agent.interaction::type) }
-            post("set_value") { call.interact<SetValueRequest>(agent, agent.interaction::setValue) }
-            post("press_key") { call.interact<KeyRequest>(agent, agent.interaction::pressKey) }
-            post("swipe") { call.interact<SwipeRequest>(agent, agent.interaction::swipe) }
-            post("scroll") { call.interact<ScrollRequest>(agent, agent.interaction::scroll) }
-            post("wait_for") { call.interact<WaitForRequest>(agent, agent.interaction::waitFor) }
-            post("perform") { call.interact<PerformRequest>(agent, agent.interaction::perform) }
-        }
+        post("tap") { call.interact<PointerRequest>(agent, agent.interaction::tap) }
+        post("long_press") { call.interact<PointerRequest>(agent, agent.interaction::longPress) }
+        post("type") { call.interact<TypeRequest>(agent, agent.interaction::type) }
+        post("set_value") { call.interact<SetValueRequest>(agent, agent.interaction::setValue) }
+        post("press_key") { call.interact<KeyRequest>(agent, agent.interaction::pressKey) }
+        post("swipe") { call.interact<SwipeRequest>(agent, agent.interaction::swipe) }
+        post("scroll") { call.interact<ScrollRequest>(agent, agent.interaction::scroll) }
+        post("wait_for") { call.interact<WaitForRequest>(agent, agent.interaction::waitFor) }
+        post("perform") { call.interact<PerformRequest>(agent, agent.interaction::perform) }
     }
 }
 

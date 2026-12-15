@@ -2966,12 +2966,6 @@
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.ArtifactsConfig",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
       "type": "com.badoo.automation.deviceserver.ArtifactsConfig$Companion",
       "allPublicConstructors": true,
       "allPublicMethods": true,
@@ -3020,217 +3014,25 @@
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode",
+      "type": "com.badoo.automation.deviceserver.agent.AgentModule",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$AppNotInstalled",
+      "type": "com.badoo.automation.deviceserver.agent.AgentModule$Companion",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$ArtifactChecksumMismatch",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$ArtifactNotFound",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$ArtifactSourceNotAllowed",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$ArtifactTooLarge",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$Conflict",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$DriverUnavailable",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$InvalidArgument",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$LaunchFailed",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$NotFound",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$NotSimulatorBuild",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$SelectorNotFound",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$TeamCityUnavailable",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$Timeout",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$UnsupportedKey",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.errors.AgentException",
+      "type": "com.badoo.automation.deviceserver.agent.BundleRequest",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
     },
     {
       "type": "com.badoo.automation.deviceserver.agent.LeaseTarget",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.agent.observe.ArtifactStore",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.agent.observe.ArtifactStore$Companion",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.agent.observe.CrashReport",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.agent.observe.CrashReports",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.agent.observe.CrashReports$Companion",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.agent.observe.LogReader",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.agent.observe.LogReader$Companion",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.agent.observe.ScreenshotService",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.agent.observe.ScreenshotService$Companion",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.agent.observe.ScreenshotService$Format",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.agent.observe.ScreenshotService$Format$Jpeg",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.agent.observe.ScreenshotService$Format$Png",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.agent.observe.ScreenshotService$Screenshot",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.agent.observe.VideoRecordings",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.agent.observe.VideoRecordings$Companion",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.agent.observe.VideoRecordings$Recording",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.agent.observe.VideoRecordings$Started",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.agent.observe.VideoRecordings$Stopped",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
@@ -3243,6 +3045,18 @@
     },
     {
       "type": "com.badoo.automation.deviceserver.agent.PlistJson$Companion",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.agent.RecordRequest",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.agent.apps.AppInstallFlow",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
@@ -3284,163 +3098,25 @@
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.artifacts.AllowedHostsPolicy",
+      "type": "com.badoo.automation.deviceserver.agent.apps.InstallResult",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.artifacts.AppArchiveExtractor",
+      "type": "com.badoo.automation.deviceserver.agent.apps.LeaseProvisioner",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.artifacts.AppArchiveExtractor$Companion",
+      "type": "com.badoo.automation.deviceserver.agent.apps.LeaseProvisioner$Companion",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.artifacts.AppMetadata",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.artifacts.AppSource",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.artifacts.ArtifactCache",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.artifacts.ArtifactCache$Companion",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.artifacts.ArtifactCache$Stored",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.artifacts.ArtifactService",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.artifacts.ArtifactService$Companion",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.artifacts.ArtifactService$Located",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.artifacts.ArtifactUrlPolicy",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.artifacts.ArtifactsConfig",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.artifacts.BuildTypeConfig",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.artifacts.BuildTypeConfig$Companion",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.artifacts.CachedApp",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.artifacts.InstallableApp",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.artifacts.ResolvedArtifact",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.artifacts.ResolvedBuild",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.artifacts.TeamCityClient",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.artifacts.TeamCityClient$ArtifactFile",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.artifacts.TeamCityClient$Build",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.artifacts.TeamCityClient$BuildJson",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.artifacts.TeamCityClient$FileJson",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.artifacts.TeamCityClient$FilesJson",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.artifacts.TeamCityConfig",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$DriverError",
+      "type": "com.badoo.automation.deviceserver.agent.apps.ProvisionedLease",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
@@ -3626,6 +3302,378 @@
       "allPublicFields": true
     },
     {
+      "type": "com.badoo.automation.deviceserver.agent.observe.ArtifactStore",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.agent.observe.ArtifactStore$Companion",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.agent.observe.CrashReport",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.agent.observe.CrashReports",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.agent.observe.CrashReports$Companion",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.agent.observe.LogReader",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.agent.observe.LogReader$Companion",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.agent.observe.ScreenshotService",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.agent.observe.ScreenshotService$Companion",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.agent.observe.ScreenshotService$Format",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.agent.observe.ScreenshotService$Format$Jpeg",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.agent.observe.ScreenshotService$Format$Png",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.agent.observe.ScreenshotService$Screenshot",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.agent.observe.VideoRecordings",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.agent.observe.VideoRecordings$Companion",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.agent.observe.VideoRecordings$Recording",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.agent.observe.VideoRecordings$Started",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.agent.observe.VideoRecordings$Stopped",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.artifacts.AllowedHostsPolicy",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.artifacts.AppArchiveExtractor",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.artifacts.AppArchiveExtractor$Companion",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.artifacts.AppMetadata",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.artifacts.AppSource",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.artifacts.ArtifactCache",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.artifacts.ArtifactCache$Companion",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.artifacts.ArtifactCache$Stored",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.artifacts.ArtifactService",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.artifacts.ArtifactService$Companion",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.artifacts.ArtifactService$Located",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.artifacts.ArtifactUrlPolicy",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.artifacts.ArtifactsConfig",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.artifacts.BuildTypeConfig",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.artifacts.BuildTypeConfig$Companion",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.artifacts.CachedApp",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.artifacts.InstallableApp",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.artifacts.ResolvedArtifact",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.artifacts.ResolvedBuild",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.artifacts.TeamCityClient",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.artifacts.TeamCityClient$ArtifactFile",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.artifacts.TeamCityClient$Build",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.artifacts.TeamCityClient$BuildJson",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.artifacts.TeamCityClient$FileJson",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.artifacts.TeamCityClient$FilesJson",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.artifacts.TeamCityConfig",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$AppNotInstalled",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$ArtifactChecksumMismatch",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$ArtifactNotFound",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$ArtifactSourceNotAllowed",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$ArtifactTooLarge",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$Conflict",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$DriverError",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$DriverUnavailable",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$InvalidArgument",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$LaunchFailed",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$NotFound",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$NotSimulatorBuild",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$SelectorNotFound",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$TeamCityUnavailable",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$Timeout",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.errors.AgentErrorCode$UnsupportedKey",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
+      "type": "com.badoo.automation.deviceserver.errors.AgentException",
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allPublicFields": true
+    },
+    {
       "type": "com.badoo.automation.deviceserver.host.pool.PoolProfile",
       "allPublicConstructors": true,
       "allPublicMethods": true,
@@ -3644,55 +3692,7 @@
       "allPublicFields": true
     },
     {
-      "type": "com.badoo.automation.deviceserver.agent.AgentModule",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.agent.AgentModule$Companion",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.agent.BundleRequest",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.agent.RecordRequest",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.agent.apps.AppInstallFlow",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.agent.apps.InstallResult",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.agent.apps.LeaseProvisioner",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.agent.apps.LeaseProvisioner$Companion",
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allPublicFields": true
-    },
-    {
-      "type": "com.badoo.automation.deviceserver.agent.apps.ProvisionedLease",
+      "type": "com.badoo.automation.deviceserver.artifacts.ArtifactsConfig$Companion",
       "allPublicConstructors": true,
       "allPublicMethods": true,
       "allPublicFields": true
@@ -3775,7 +3775,46 @@
       "glob": "org/fusesource/jansi/jansi.properties"
     }
   ],
-  "foreign": [
-    "downcalls"
-  ]
+  "foreign": {
+    "downcalls": [
+      {
+        "returnType": "jint",
+        "parameterTypes": [
+          "jint",
+          "jint"
+        ]
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": [
+          "void*",
+          "void*",
+          "void*",
+          "void*",
+          "jlong"
+        ]
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": [
+          "jint",
+          "jint",
+          "void*",
+          "void*"
+        ]
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": []
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": [
+          "jint",
+          "jint",
+          "void*"
+        ]
+      }
+    ]
+  }
 }
