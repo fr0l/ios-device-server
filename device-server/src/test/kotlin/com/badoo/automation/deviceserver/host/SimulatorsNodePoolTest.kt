@@ -547,13 +547,55 @@ class SimulatorsNodePoolTest {
         warmUp(node, ready = 2)
         val deletes = CountDownLatch(1)
         whenever(simulatorProvider.deleteSimulator(any())).doAnswer { deletes.await() }
+        try {
+            node.recyclePool(null)
+            repeat(3) { node.reconcile() }
 
-        node.recyclePool(null)
-        repeat(3) { node.reconcile() }
+            assertEquals(2, udidCounter.get())
+            deletes.countDown()
+            awaitPoolClones(node, listOf("CLONE-3", "CLONE-4"))
+        } finally {
+            deletes.countDown() // a blocked delete would hang the node teardown
+        }
+    }
 
-        assertEquals(2, udidCounter.get())
-        deletes.countDown()
-        awaitPoolClones(node, listOf("CLONE-3", "CLONE-4"))
+    @Test
+    fun recyclePoolCountsRetiredBootingClonesUntilDeleted() {
+        val node = node(limit = 2)
+        warmUp(node, ready = 1) // CLONE-1 ready, CLONE-2 still booting
+        val slowDelete = CountDownLatch(1)
+        whenever(simulatorProvider.deleteSimulator("CLONE-2")).doAnswer { slowDelete.await() }
+        try {
+            node.recyclePool(null)
+            verify(simulatorProvider, timeout(2000)).deleteSimulator("CLONE-1")
+            repeat(3) { node.reconcile() }
+            states["CLONE-2"] = DeviceState.CREATED // boots, so the retired pool deletes it
+            repeat(3) { node.reconcile() }
+
+            assertEquals(3, udidCounter.get()) // CLONE-2 is still being deleted: no fourth simulator
+            slowDelete.countDown()
+            awaitPoolClones(node, listOf("CLONE-3", "CLONE-4"))
+        } finally {
+            slowDelete.countDown() // a blocked delete would hang the node teardown
+        }
+    }
+
+    @Test
+    fun recycleCloneRaisesReplacementOnlyAfterDelete() {
+        val node = node(limit = 2)
+        warmUp(node, ready = 2)
+        val slowDelete = CountDownLatch(1)
+        whenever(simulatorProvider.deleteSimulator("CLONE-1")).doAnswer { slowDelete.await() }
+        try {
+            node.recycleClone("CLONE-1")
+            repeat(3) { node.reconcile() }
+
+            assertEquals(2, udidCounter.get())
+            slowDelete.countDown()
+            awaitPoolClones(node, listOf("CLONE-2", "CLONE-3"))
+        } finally {
+            slowDelete.countDown() // a blocked delete would hang the node teardown
+        }
     }
 
     @Test

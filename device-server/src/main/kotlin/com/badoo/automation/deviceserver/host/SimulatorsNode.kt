@@ -143,7 +143,7 @@ class SimulatorsNode(
             disposeSimulator(clone.simulator, deleteOnDispose = true, reason)
     }, clock, currentLeases = { leases.size }, pendingDisposals = { if (restarting) disposing.size else 0 })
 
-    // Set by a pool restart until every old clone is deleted; a single release keeps its fast refill
+    // Set by a restart until every old clone, retired booting ones included, is deleted; a release keeps its fast refill
     @Volatile private var restarting = false
 
     init {
@@ -177,6 +177,7 @@ class SimulatorsNode(
     /** Replaces the pool clone [udid]; a lease on it ends. */
     fun recycleClone(udid: String): PoolStatusDto = underNodeLock {
         checkPoolState()
+        restarting = true
         val lease = leases.all().firstOrNull { it.current.simulator.udid == udid }
         val recycled = if (lease != null) endLease(lease.ref, "simulator restarted") else poolMode.recycleClone(udid, leases.size)
         if (!recycled) throw DeviceNotFoundException("No pool simulator $udid")
@@ -614,7 +615,7 @@ class SimulatorsNode(
         }
         try {
             underNodeLock {
-                if (restarting && disposing.isEmpty()) restarting = false
+                if (restarting && disposing.isEmpty() && !poolMode.hasRetiredClones) restarting = false
                 poolMode.tick(leases.size)
             }
         } catch (e: Exception) {

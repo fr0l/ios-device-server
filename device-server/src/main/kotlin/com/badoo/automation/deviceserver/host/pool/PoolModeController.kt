@@ -71,6 +71,9 @@ class PoolModeController(
 
     fun clones(): List<PoolClone> = pool?.clones().orEmpty()
 
+    /** Clones of drained pools still booting; they are deleted once booted. */
+    val hasRetiredClones: Boolean get() = retiredPools.isNotEmpty()
+
     private fun checkPool() {
         if (state != PoolState.Pool) throw PoolStateConflictException("Pool is ${state.jsonName}; restart works only in pool state")
     }

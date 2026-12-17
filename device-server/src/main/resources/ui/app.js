@@ -14,7 +14,7 @@ const TILES = [
   ['disk_free:simulators', 'Disk free', '%'],
 ];
 
-const state = { pool: null, simulators: [], history: [], simTimer: null, dialogMode: null };
+const state = { pool: null, simulators: [], history: [], simTimer: null, simGeneration: 0, dialogMode: null };
 const $ = (id) => document.getElementById(id);
 
 function el(tag, attrs = {}, text) {
@@ -133,6 +133,8 @@ function openSpecDialog(mode) {
   $('spec-wda').checked = spec?.use_wda ?? false;
   const leased = state.pool?.leased ?? 0;
   $('spec-warning').textContent = mode === 'restart' && leased > 0 ? `${leased} lease(s) will be ended.` : '';
+  // returnValue survives between openings, and Esc does not reset it
+  $('spec-dialog').returnValue = '';
   $('spec-dialog').showModal();
 }
 
@@ -142,7 +144,10 @@ function submitSpecDialog() {
   if (state.dialogMode === 'enable') return act('Enable pool', '/pool', json);
   const current = state.pool?.spec;
   const unchanged = current && current.model === wanted.model && current.os === wanted.os && current.use_wda === wanted.use_wda;
-  return act('Restart all', '/pool/recycle', unchanged ? { method: 'POST' } : json);
+  if (unchanged) return act('Restart all', '/pool/recycle', { method: 'POST' });
+  // Keep the other settings, such as the lease timeout; the server derives the profile from use_wda
+  const spec = { ...current, ...wanted, profile: undefined };
+  return act('Restart all', '/pool/recycle', { ...json, body: JSON.stringify(spec) });
 }
 // endregion
 
@@ -238,9 +243,12 @@ function restartOne(udid) {
 }
 
 // Next poll starts after the previous answer, so a slow server never gets a queue of requests
+// A new loop (interval change) supersedes the running one, which stops at its next turn
 async function pollSimulators() {
+  const generation = ++state.simGeneration;
   clearTimeout(state.simTimer);
   await loadSimulators();
+  if (generation !== state.simGeneration) return;
   state.simTimer = setTimeout(pollSimulators, Number($('interval').value) * 1000);
 }
 

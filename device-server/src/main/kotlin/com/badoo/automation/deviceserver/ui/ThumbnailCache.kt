@@ -26,8 +26,8 @@ class ThumbnailCache(
 ) : Closeable {
     private val logger = LoggerFactory.getLogger(javaClass.simpleName)
     private val frames = ConcurrentHashMap<String, ByteArray>()
-    // Last capture attempt, failed ones too, so a simulator without a screen is not retried every tick
-    private val attempts = ConcurrentHashMap<String, Instant>()
+    // Earliest next capture; a failure pushes it out, as each failed simctl call logs an error
+    private val nextCapture = ConcurrentHashMap<String, Instant>()
     private val inFlight: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val scheduler = Executors.newSingleThreadScheduledExecutor()
 
@@ -46,7 +46,7 @@ class ThumbnailCache(
         interval = Duration.ofSeconds(intervalSeconds.toLong().coerceIn(MIN_INTERVAL_SECONDS, MAX_INTERVAL_SECONDS))
         watchedAt = clock.instant()
         frames.keys.retainAll(udids.toSet())
-        attempts.keys.retainAll(udids.toSet())
+        nextCapture.keys.retainAll(udids.toSet())
     }
 
     fun thumbnail(udid: String): ByteArray? = frames[udid]
@@ -57,13 +57,14 @@ class ThumbnailCache(
         val now = clock.instant()
         val watched = watchedAt ?: return
         if (Duration.between(watched, now) > IDLE) return
-        udids.filter { udid -> attempts[udid]?.plus(interval)?.isAfter(now) != true && inFlight.add(udid) }
+        udids.filter { udid -> nextCapture[udid]?.isAfter(now) != true && inFlight.add(udid) }
             .forEach { udid ->
-                attempts[udid] = now
+                nextCapture[udid] = now.plus(interval)
                 captures.execute {
                     try {
                         frames[udid] = capture(udid, scaled = true)
                     } catch (e: Exception) {
+                        nextCapture[udid] = clock.instant().plus(FAILURE_BACKOFF)
                         // A simulator may shut down between the page poll and the capture
                         logger.debug("Thumbnail of $udid failed: ${e.message}")
                     } finally {
@@ -107,6 +108,7 @@ class ThumbnailCache(
 
     internal companion object {
         val IDLE: Duration = Duration.ofSeconds(30)
+        val FAILURE_BACKOFF: Duration = Duration.ofSeconds(60)
         const val DEFAULT_INTERVAL_SECONDS = 5L
         private const val MIN_INTERVAL_SECONDS = 2L
         private const val MAX_INTERVAL_SECONDS = 60L
