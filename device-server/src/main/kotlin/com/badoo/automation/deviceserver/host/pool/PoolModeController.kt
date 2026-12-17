@@ -15,7 +15,9 @@ class PoolModeController(
     private val lifecycle: CloneLifecycle,
     private val clock: Clock,
     // Read after a spawn, which may release the node lock, so the count passed in can be stale by then.
-    private val currentLeases: () -> Int
+    private val currentLeases: () -> Int,
+    // Clones still shutting down that the new pool must count, so a restart does not double the simulators
+    private val pendingDisposals: () -> Int = { 0 }
 ) {
     private val logger = LoggerFactory.getLogger(javaClass.simpleName)
     private val stateMachine = PoolModeStateMachine()
@@ -150,7 +152,7 @@ class PoolModeController(
     }
 
     // Retired warming clones are still alive, so they hold slots of the new pool too.
-    private fun occupied(leased: Int): Int = leased + retiredWarming()
+    private fun occupied(leased: Int): Int = leased + retiredWarming() + pendingDisposals()
 
     private fun retiredWarming(): Int = retiredPools.sumOf { it.status(0).warming }
 }

@@ -1,5 +1,7 @@
 package com.badoo.automation.deviceserver.ui
 
+import com.badoo.automation.deviceserver.data.ErrorDto
+import com.badoo.automation.deviceserver.simctl.SimCtlException
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.http.content.staticResources
@@ -21,8 +23,12 @@ fun Route.uiRoutes(ui: UiController, thumbnails: ThumbnailCache) {
             get {
                 val interval = call.request.queryParameters["interval"]?.toIntOrNull()
                     ?: ThumbnailCache.DEFAULT_INTERVAL_SECONDS.toInt()
-                val simulators = withContext(Dispatchers.IO) { ui.simulators() }
-                thumbnails.watch(simulators.simulators.map { it.udid }, interval)
+                val simulators = try {
+                    withContext(Dispatchers.IO) { ui.simulators() }
+                } catch (e: SimCtlException) {
+                    return@get call.respond(HttpStatusCode.ServiceUnavailable, ErrorDto(e.javaClass.name, e.message, emptyList()))
+                }
+                thumbnails.watch(simulators.simulators.filter { it.booted }.map { it.udid }, interval)
                 call.respond(simulators)
             }
             get("{udid}/thumb.jpg") {
@@ -32,7 +38,13 @@ fun Route.uiRoutes(ui: UiController, thumbnails: ThumbnailCache) {
             }
             get("{udid}/screenshot.jpg") {
                 val udid = requireNotNull(call.parameters["udid"])
-                call.respondBytes(withContext(Dispatchers.IO) { thumbnails.fullScreenshot(udid) }, ContentType.Image.JPEG)
+                val bytes = try {
+                    withContext(Dispatchers.IO) { thumbnails.fullScreenshot(udid) }
+                } catch (e: SimCtlException) {
+                    // Shut down, recycled or still booting: nothing to show, not a server fault
+                    return@get call.respond(HttpStatusCode.NotFound, ErrorDto(e.javaClass.name, e.message, emptyList()))
+                }
+                call.respondBytes(bytes, ContentType.Image.JPEG)
             }
         }
     }

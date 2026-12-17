@@ -20,6 +20,7 @@ import com.badoo.automation.deviceserver.host.pool.PoolSpecMismatchException
 import com.badoo.automation.deviceserver.host.pool.PoolState
 import com.badoo.automation.deviceserver.host.pool.jsonName
 import com.badoo.automation.deviceserver.host.pool.PoolStateConflictException
+import com.badoo.automation.deviceserver.host.pool.PoolClone
 import com.badoo.automation.deviceserver.host.pool.PoolCloneView
 import com.badoo.automation.deviceserver.host.pool.PoolStatusDto
 import com.badoo.automation.deviceserver.host.pool.SimulatorLease
@@ -106,18 +107,26 @@ class SimulatorsNode(
     // Read without the node lock (it is held across simctl calls); refreshed when a lock hold ends.
     @Volatile private var poolSnapshot: PoolStatusDto
 
+    // Same idea for the dashboard, which polls often and must not queue behind a create
+    @Volatile private var cloneSnapshot: List<PoolClone> = emptyList()
+
     private inline fun <T> underNodeLock(block: () -> T): T = createSimulatorForTestsLock.withLock {
         try {
             block()
         } finally {
-            poolSnapshot = poolMode.status(leases.size)
+            refreshSnapshots()
         }
+    }
+
+    private fun refreshSnapshots() {
+        poolSnapshot = poolMode.status(leases.size)
+        cloneSnapshot = poolMode.clones()
     }
 
     /** Runs [block] with the node lock released, so hand-out and release do not wait for a simctl clone. */
     private inline fun <T> outsideNodeLock(block: () -> T): T {
         val holds = createSimulatorForTestsLock.holdCount
-        if (holds > 0) poolSnapshot = poolMode.status(leases.size)
+        if (holds > 0) refreshSnapshots()
         repeat(holds) { createSimulatorForTestsLock.unlock() }
         try {
             return block()
@@ -132,7 +141,10 @@ class SimulatorsNode(
 
         override fun dispose(clone: SpawnedSimulator, reason: String) =
             disposeSimulator(clone.simulator, deleteOnDispose = true, reason)
-    }, clock, currentLeases = { leases.size })
+    }, clock, currentLeases = { leases.size }, pendingDisposals = { if (restarting) disposing.size else 0 })
+
+    // Set by a pool restart until every old clone is deleted; a single release keeps its fast refill
+    @Volatile private var restarting = false
 
     init {
         poolSnapshot = poolMode.status(0)
@@ -155,6 +167,7 @@ class SimulatorsNode(
             checkLeaseTimeout(it)
             checkCloneable(it)
         } ?: requireNotNull(poolMode.spec)
+        restarting = true
         leases.all().forEach { endLease(it.ref, "pool restarted") }
         poolMode.recycle(spec, leases.size)
         logger.info(logMarker, "Pool restarted for ${spec.model} / ${spec.os}")
@@ -173,7 +186,9 @@ class SimulatorsNode(
 
     /** Every pool clone: ready and warming ones, then leased ones. */
     fun poolClones(): List<PoolCloneView> {
-        val free = underNodeLock { poolMode.clones() }.map { PoolCloneView(it.udid, it.state.name.lowercase(), null, null) }
+        // On-demand leases are not pool clones; the dashboard shows them as unmanaged
+        if (poolSnapshot.state != PoolState.Pool) return emptyList()
+        val free = cloneSnapshot.map { PoolCloneView(it.udid, it.state.name.lowercase(), null, null) }
         return free + leases.all().map { PoolCloneView(it.current.simulator.udid, "leased", it.ref, it.createdAt) }
     }
 
@@ -598,7 +613,10 @@ class SimulatorsNode(
             }
         }
         try {
-            underNodeLock { poolMode.tick(leases.size) }
+            underNodeLock {
+                if (restarting && disposing.isEmpty()) restarting = false
+                poolMode.tick(leases.size)
+            }
         } catch (e: Exception) {
             logger.error(logMarker, "Failed to reconcile the simulator pool", e)
         }

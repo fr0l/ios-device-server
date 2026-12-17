@@ -106,4 +106,18 @@ class ThumbnailCacheTest {
 
         assertNull(cache.thumbnail(first))
     }
+
+    @Test
+    fun failedCaptureWaitsForInterval() {
+        failing = first
+        val cache = cache()
+        cache.watch(listOf(first), 5)
+        cache.tick()
+        commands.clear()
+
+        clock.now = clock.now.plusSeconds(1)
+        cache.tick()
+
+        assertEquals(0, commands.size)
+    }
 }

@@ -24,10 +24,10 @@ class ThumbnailCache(
     private val clock: Clock = Clock.systemUTC(),
     private val captures: Executor = Executors.newFixedThreadPool(4)
 ) : Closeable {
-    private class Frame(val bytes: ByteArray, val takenAt: Instant)
-
     private val logger = LoggerFactory.getLogger(javaClass.simpleName)
-    private val frames = ConcurrentHashMap<String, Frame>()
+    private val frames = ConcurrentHashMap<String, ByteArray>()
+    // Last capture attempt, failed ones too, so a simulator without a screen is not retried every tick
+    private val attempts = ConcurrentHashMap<String, Instant>()
     private val inFlight: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val scheduler = Executors.newSingleThreadScheduledExecutor()
 
@@ -46,9 +46,10 @@ class ThumbnailCache(
         interval = Duration.ofSeconds(intervalSeconds.toLong().coerceIn(MIN_INTERVAL_SECONDS, MAX_INTERVAL_SECONDS))
         watchedAt = clock.instant()
         frames.keys.retainAll(udids.toSet())
+        attempts.keys.retainAll(udids.toSet())
     }
 
-    fun thumbnail(udid: String): ByteArray? = frames[udid]?.bytes
+    fun thumbnail(udid: String): ByteArray? = frames[udid]
 
     fun fullScreenshot(udid: String): ByteArray = capture(udid, scaled = false)
 
@@ -56,11 +57,12 @@ class ThumbnailCache(
         val now = clock.instant()
         val watched = watchedAt ?: return
         if (Duration.between(watched, now) > IDLE) return
-        udids.filter { udid -> frames[udid]?.takenAt?.plus(interval)?.isAfter(now) != true && inFlight.add(udid) }
+        udids.filter { udid -> attempts[udid]?.plus(interval)?.isAfter(now) != true && inFlight.add(udid) }
             .forEach { udid ->
+                attempts[udid] = now
                 captures.execute {
                     try {
-                        frames[udid] = Frame(capture(udid, scaled = true), clock.instant())
+                        frames[udid] = capture(udid, scaled = true)
                     } catch (e: Exception) {
                         // A simulator may shut down between the page poll and the capture
                         logger.debug("Thumbnail of $udid failed: ${e.message}")
@@ -87,6 +89,7 @@ class ThumbnailCache(
 
     private fun capture(udid: String, scaled: Boolean): ByteArray {
         require(UDID.matches(udid)) { "Not a simulator UDID: $udid" }
+        dir.mkdirs() // the OS may clean the temp folder while the server runs
         val file = File.createTempFile("$udid-", ".jpg", dir)
         try {
             run(listOf("/usr/bin/xcrun", "simctl", "io", udid, "screenshot", "--type=jpeg", file.absolutePath))

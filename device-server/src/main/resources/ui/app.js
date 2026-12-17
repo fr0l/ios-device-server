@@ -173,7 +173,7 @@ function renderGrid(sims) {
   const cards = sims.map((sim) => {
     const card = existing.get(sim.udid) || newCard(sim.udid);
     fillCard(card, sim);
-    refreshThumbnail(card.querySelector('img'), sim.udid);
+    if (sim.booted) refreshThumbnail(card.querySelector('img'), sim.udid);
     return card;
   });
   grid.replaceChildren(...cards);
@@ -193,7 +193,7 @@ function fillCard(card, sim) {
   const status = card.querySelector('.status');
   status.replaceChildren(el('span', { class: `badge ${sim.status}` }, sim.status), el('span', { class: 'muted' }, sim.memory_gb != null ? `${round(sim.memory_gb)} GB` : ''));
   const lease = sim.leased_since ? ` · ${formatDuration(Date.now() - Date.parse(sim.leased_since))}` : '';
-  card.querySelector('.info').textContent = `${sim.name || 'booting'} · ${sim.udid.slice(0, 8)}${lease}`;
+  card.querySelector('.info').textContent = `${sim.booted ? sim.name : 'booting'} · ${sim.udid.slice(0, 8)}${lease}`;
   card.title = `${sim.udid} ${sim.os}${sim.ref ? ' · lease ' + sim.ref : ''}`;
   let button = card.querySelector('button');
   const canRestart = sim.kind === 'pool' && state.pool?.state === 'pool';
@@ -237,9 +237,16 @@ function restartOne(udid) {
   act('Restart', `/pool/clones/${encodeURIComponent(udid)}/recycle`, { method: 'POST' });
 }
 
-function scheduleSimulators() {
-  clearInterval(state.simTimer);
-  state.simTimer = setInterval(loadSimulators, Number($('interval').value) * 1000);
+// Next poll starts after the previous answer, so a slow server never gets a queue of requests
+async function pollSimulators() {
+  clearTimeout(state.simTimer);
+  await loadSimulators();
+  state.simTimer = setTimeout(pollSimulators, Number($('interval').value) * 1000);
+}
+
+async function pollEvery(load, ms) {
+  await load();
+  setTimeout(() => pollEvery(load, ms), ms);
 }
 // endregion
 
@@ -264,12 +271,9 @@ $('drain').addEventListener('click', () => {
 $('spec-dialog').addEventListener('close', () => {
   if ($('spec-dialog').returnValue === 'ok') submitSpecDialog();
 });
-$('interval').addEventListener('change', () => { scheduleSimulators(); loadSimulators(); });
+$('interval').addEventListener('change', pollSimulators);
 $('as-table').addEventListener('change', renderSimulators);
 
-loadHealth();
-loadPool();
-loadSimulators();
-setInterval(loadHealth, HEALTH_MS);
-setInterval(loadPool, POOL_MS);
-scheduleSimulators();
+pollEvery(loadHealth, HEALTH_MS);
+pollEvery(loadPool, POOL_MS);
+pollSimulators();

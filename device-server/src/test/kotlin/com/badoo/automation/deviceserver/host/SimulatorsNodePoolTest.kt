@@ -542,6 +542,21 @@ class SimulatorsNodePoolTest {
     }
 
     @Test
+    fun recyclePoolRaisesNewClonesOnlyAsOldOnesAreDeleted() {
+        val node = node(limit = 2)
+        warmUp(node, ready = 2)
+        val deletes = CountDownLatch(1)
+        whenever(simulatorProvider.deleteSimulator(any())).doAnswer { deletes.await() }
+
+        node.recyclePool(null)
+        repeat(3) { node.reconcile() }
+
+        assertEquals(2, udidCounter.get())
+        deletes.countDown()
+        awaitPoolClones(node, listOf("CLONE-3", "CLONE-4"))
+    }
+
+    @Test
     fun recyclePoolWithNewSpecServesNewModel() {
         val node = node(limit = 1)
         warmUp(node, ready = 1)

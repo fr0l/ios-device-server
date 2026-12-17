@@ -1,6 +1,7 @@
 package com.badoo.automation.deviceserver.ui
 
 import com.badoo.automation.deviceserver.host.pool.PoolCloneView
+import com.fasterxml.jackson.annotation.JsonFormat
 import com.fasterxml.jackson.annotation.JsonProperty
 import java.time.Instant
 
@@ -13,7 +14,11 @@ data class UiSimulatorDto(
     /** `ready`, `warming`, `leased` or `unmanaged`. */
     val status: String,
     val ref: String?,
+    // ISO string: the server's mapper writes Instant as a number, which the page's Date.parse cannot read
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
     @JsonProperty("leased_since") val leasedSince: Instant?,
+    /** False for a clone still booting: it has no screen yet. */
+    val booted: Boolean,
     @JsonProperty("memory_gb") val memoryGb: Double?
 )
 
@@ -42,6 +47,7 @@ class UiController(
                 status = clone?.state ?: "unmanaged",
                 ref = clone?.ref,
                 leasedSince = clone?.leasedSince,
+                booted = sim != null,
                 memoryGb = memory[udid]
             )
         }
