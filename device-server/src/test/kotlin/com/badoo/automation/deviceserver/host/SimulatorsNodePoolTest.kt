@@ -7,6 +7,7 @@ import com.badoo.automation.deviceserver.data.DeviceRef
 import com.badoo.automation.deviceserver.data.DeviceState
 import com.badoo.automation.deviceserver.data.SimulatorStatusDTO
 import com.badoo.automation.deviceserver.host.management.PortAllocator
+import com.badoo.automation.deviceserver.host.management.errors.DeviceNotFoundException
 import com.badoo.automation.deviceserver.host.management.errors.OverCapacityException
 import com.badoo.automation.deviceserver.host.management.PublicPortPool
 import com.badoo.automation.deviceserver.host.pool.BaseSimulatorMissingException
@@ -521,6 +522,102 @@ class SimulatorsNodePoolTest {
             release.countDown()
             enabling.join(2000)
         }
+    }
+
+    @Test
+    fun recyclePoolEndsLeasesAndRaisesNewClones() {
+        val node = node(limit = 2)
+        warmUp(node, ready = 2)
+        val dto = node.createDeviceForTests(caps)
+
+        val status = node.recyclePool(null)
+
+        assertEquals(PoolState.Pool, status.state)
+        assertEquals(0, status.leased)
+        val gone = assertFailsWith<LeaseExpiredException> { node.getDeviceDTO(dto.ref) }
+        assertTrue(gone.message!!.contains("pool restarted"))
+        verify(simulatorProvider, timeout(2000)).deleteSimulator("CLONE-1")
+        verify(simulatorProvider, timeout(2000)).deleteSimulator("CLONE-2")
+        awaitPoolClones(node, listOf("CLONE-3", "CLONE-4"))
+    }
+
+    @Test
+    fun recyclePoolWithNewSpecServesNewModel() {
+        val node = node(limit = 1)
+        warmUp(node, ready = 1)
+        val newSpec = spec.copy(model = "iPhone 15")
+
+        val status = node.recyclePool(newSpec)
+
+        assertEquals(newSpec, status.spec)
+        verify(simulatorProvider).checkCloneable(newSpec.toDesiredCapabilities())
+    }
+
+    @Test
+    fun recyclePoolOutsidePoolModeIsConflict() {
+        val node = node()
+
+        assertFailsWith<PoolStateConflictException> { node.recyclePool(null) }
+
+        verify(simulatorProvider, never()).createSimulatorClone(any(), any())
+    }
+
+    @Test
+    fun recycleCloneReplacesReadyClone() {
+        val node = node(limit = 2)
+        warmUp(node, ready = 2)
+
+        node.recycleClone("CLONE-1")
+
+        verify(simulatorProvider, timeout(2000)).deleteSimulator("CLONE-1")
+        awaitPoolClones(node, listOf("CLONE-2", "CLONE-3"))
+    }
+
+    @Test
+    fun recycleCloneOfLeasedSimulatorEndsLease() {
+        val node = node(limit = 2)
+        warmUp(node, ready = 2)
+        val dto = node.createDeviceForTests(caps)
+
+        node.recycleClone(dto.info.udid)
+
+        val gone = assertFailsWith<LeaseExpiredException> { node.getDeviceDTO(dto.ref) }
+        assertTrue(gone.message!!.contains("simulator restarted"))
+        verify(simulatorProvider, timeout(2000)).deleteSimulator(dto.info.udid)
+    }
+
+    @Test
+    fun recycleCloneOfUnknownUdidIsNotFound() {
+        val node = node(limit = 1)
+        warmUp(node, ready = 1)
+
+        assertFailsWith<DeviceNotFoundException> { node.recycleClone("UNMANAGED") }
+
+        verify(simulatorProvider, never()).deleteSimulator(any())
+    }
+
+    @Test
+    fun poolClonesShowLeaseRef() {
+        val node = node(limit = 2)
+        warmUp(node, ready = 1)
+        val dto = node.createDeviceForTests(caps)
+
+        val leased = node.poolClones().single { it.udid == dto.info.udid }
+
+        assertEquals("leased", leased.state)
+        assertEquals(dto.ref, leased.ref)
+        assertEquals(clock.now, leased.leasedSince)
+        assertEquals("warming", node.poolClones().single { it.udid == "CLONE-2" }.state)
+    }
+
+    // A refill after a release runs on the node's refill thread
+    private fun awaitPoolClones(node: SimulatorsNode, expected: List<String>) {
+        val deadline = System.nanoTime() + Duration.ofSeconds(2).toNanos()
+        while (node.poolClones().map { it.udid }.sorted() != expected && System.nanoTime() < deadline) {
+            node.reconcile()
+            Thread.sleep(5)
+        }
+        assertEquals(expected, node.poolClones().map { it.udid }.sorted())
     }
 
     private fun awaitSpawned(count: Int) {

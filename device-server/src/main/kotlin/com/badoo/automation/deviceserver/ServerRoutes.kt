@@ -96,11 +96,7 @@ internal fun Route.poolRoutes(poolController: PoolController) {
     route("pool") {
         post {
             call.requireScope(Scope.ADMIN)
-            val spec = try {
-                JsonMapper().fromJson<PoolSpec>(call.request.receiveChannel().toInputStream())
-            } catch (e: JsonProcessingException) {
-                throw PoolSpecMismatchException("Invalid pool spec: ${e.originalMessage}")
-            }
+            val spec = receivePoolSpec(call) ?: throw PoolSpecMismatchException("Invalid pool spec: empty body")
             call.respond(poolController.enable(spec))
         }
         delete {
@@ -110,5 +106,24 @@ internal fun Route.poolRoutes(poolController: PoolController) {
         get {
             call.respond(poolController.status())
         }
+        // Empty body keeps the current spec
+        post("recycle") {
+            call.requireScope(Scope.ADMIN)
+            call.respond(poolController.recycle(receivePoolSpec(call)))
+        }
+        post("clones/{udid}/recycle") {
+            call.requireScope(Scope.ADMIN)
+            call.respond(poolController.recycleClone(requireNotNull(call.parameters["udid"])))
+        }
+    }
+}
+
+private suspend fun receivePoolSpec(call: ApplicationCall): PoolSpec? {
+    val body = call.request.receiveChannel().toInputStream().readBytes()
+    if (body.all { it.toInt().toChar().isWhitespace() }) return null
+    return try {
+        JsonMapper().fromJson<PoolSpec>(body.inputStream())
+    } catch (e: JsonProcessingException) {
+        throw PoolSpecMismatchException("Invalid pool spec: ${e.originalMessage}")
     }
 }

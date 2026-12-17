@@ -10,6 +10,10 @@ class PoolController(private val deviceManager: DeviceManager) {
 
     fun disable(): PoolStatusDto = deviceManager.disablePool()
 
+    fun recycle(spec: PoolSpec?): PoolStatusDto = deviceManager.recyclePool(spec?.withProfileApplied())
+
+    fun recycleClone(udid: String): PoolStatusDto = deviceManager.recyclePoolClone(udid)
+
     fun status(): PoolStatusDto =
         deviceManager.poolStatus() ?: throw PoolStateConflictException("Simulators are not enabled on this server.")
 }

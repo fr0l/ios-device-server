@@ -18,6 +18,9 @@ import com.badoo.automation.deviceserver.host.pool.PoolModeController
 import com.badoo.automation.deviceserver.host.pool.PoolSpec
 import com.badoo.automation.deviceserver.host.pool.PoolSpecMismatchException
 import com.badoo.automation.deviceserver.host.pool.PoolState
+import com.badoo.automation.deviceserver.host.pool.jsonName
+import com.badoo.automation.deviceserver.host.pool.PoolStateConflictException
+import com.badoo.automation.deviceserver.host.pool.PoolCloneView
 import com.badoo.automation.deviceserver.host.pool.PoolStatusDto
 import com.badoo.automation.deviceserver.host.pool.SimulatorLease
 import com.badoo.automation.deviceserver.host.pool.SpawnedSimulator
@@ -137,18 +140,67 @@ class SimulatorsNode(
 
     // region: Pool mode
     fun enablePool(spec: PoolSpec): PoolStatusDto = underNodeLock {
+        checkLeaseTimeout(spec)
+        poolMode.checkCanEnable() // 409 before any simctl call
+        checkCloneable(spec)
+        poolMode.enable(spec, leases.size)
+        logger.info(logMarker, "Pool enabled for ${spec.model} / ${spec.os}, state ${poolMode.state}")
+        poolMode.status(leases.size)
+    }
+
+    /** Ends every lease and replaces every clone, with [newSpec] or the current spec. */
+    fun recyclePool(newSpec: PoolSpec?): PoolStatusDto = underNodeLock {
+        checkPoolState()
+        val spec = newSpec?.also {
+            checkLeaseTimeout(it)
+            checkCloneable(it)
+        } ?: requireNotNull(poolMode.spec)
+        leases.all().forEach { endLease(it.ref, "pool restarted") }
+        poolMode.recycle(spec, leases.size)
+        logger.info(logMarker, "Pool restarted for ${spec.model} / ${spec.os}")
+        poolMode.status(leases.size)
+    }
+
+    /** Replaces the pool clone [udid]; a lease on it ends. */
+    fun recycleClone(udid: String): PoolStatusDto = underNodeLock {
+        checkPoolState()
+        val lease = leases.all().firstOrNull { it.current.simulator.udid == udid }
+        val recycled = if (lease != null) endLease(lease.ref, "simulator restarted") else poolMode.recycleClone(udid, leases.size)
+        if (!recycled) throw DeviceNotFoundException("No pool simulator $udid")
+        logger.info(logMarker, "Pool simulator $udid restarted")
+        poolMode.status(leases.size)
+    }
+
+    /** Every pool clone: ready and warming ones, then leased ones. */
+    fun poolClones(): List<PoolCloneView> {
+        val free = underNodeLock { poolMode.clones() }.map { PoolCloneView(it.udid, it.state.name.lowercase(), null, null) }
+        return free + leases.all().map { PoolCloneView(it.current.simulator.udid, "leased", it.ref, it.createdAt) }
+    }
+
+    private fun endLease(ref: DeviceRef, reason: String): Boolean {
+        val lease = synchronized(leasesLock) { leases.end(ref, reason) } ?: return false
+        releaseLease(lease, "lease_ended", reason)
+        return true
+    }
+
+    private fun checkPoolState() {
+        if (poolMode.state != PoolState.Pool) {
+            throw PoolStateConflictException("Pool is ${poolMode.state.jsonName}; restart works only in pool state")
+        }
+    }
+
+    private fun checkLeaseTimeout(spec: PoolSpec) {
         if (spec.leaseTimeoutMinutes != null && spec.leaseTimeoutMinutes <= 0) {
             throw PoolSpecMismatchException("lease_timeout_minutes must be positive")
         }
-        poolMode.checkCanEnable() // 409 before any simctl call
+    }
+
+    private fun checkCloneable(spec: PoolSpec) {
         try {
             simulatorProvider.checkCloneable(spec.toDesiredCapabilities())
         } catch (e: BaseSimulatorMissingException) {
             throw PoolSpecMismatchException(e.message ?: e.toString())
         }
-        poolMode.enable(spec, leases.size)
-        logger.info(logMarker, "Pool enabled for ${spec.model} / ${spec.os}, state ${poolMode.state}")
-        poolMode.status(leases.size)
     }
 
     fun disablePool(): PoolStatusDto = underNodeLock {

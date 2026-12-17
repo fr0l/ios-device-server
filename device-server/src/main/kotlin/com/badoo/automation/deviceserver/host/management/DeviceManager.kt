@@ -16,6 +16,7 @@ import com.badoo.automation.deviceserver.host.SimulatorsNode
 import com.badoo.automation.deviceserver.host.management.errors.DeviceNotFoundException
 import com.badoo.automation.deviceserver.host.management.errors.NoAliveNodesException
 import com.badoo.automation.deviceserver.host.pool.LeaseExpiredException
+import com.badoo.automation.deviceserver.host.pool.PoolCloneView
 import com.badoo.automation.deviceserver.host.pool.PoolSpec
 import com.badoo.automation.deviceserver.host.pool.PoolStateConflictException
 import com.badoo.automation.deviceserver.host.pool.PoolStatusDto
@@ -74,6 +75,12 @@ class DeviceManager(
     fun enablePool(spec: PoolSpec): PoolStatusDto = simulatorsNode().enablePool(spec)
 
     fun disablePool(): PoolStatusDto = simulatorsNode().disablePool()
+
+    fun recyclePool(spec: PoolSpec?): PoolStatusDto = simulatorsNode().recyclePool(spec)
+
+    fun recyclePoolClone(udid: String): PoolStatusDto = simulatorsNode().recycleClone(udid)
+
+    fun poolClones(): List<PoolCloneView> = nodes.filterIsInstance<SimulatorsNode>().singleOrNull()?.poolClones().orEmpty()
 
     fun poolStatus(): PoolStatusDto? = nodes.filterIsInstance<SimulatorsNode>().singleOrNull()?.poolStatus()
 

@@ -1,6 +1,8 @@
 package com.badoo.automation.deviceserver.host.pool
 
+import com.badoo.automation.deviceserver.data.DeviceRef
 import com.fasterxml.jackson.annotation.JsonProperty
+import java.time.Instant
 
 enum class PoolState {
     @JsonProperty("on_demand") OnDemand,
@@ -30,3 +32,6 @@ data class PoolStatusDto(
     val degraded: Boolean,
     @JsonProperty("last_error") val lastError: String?
 )
+
+/** A pool clone as the dashboard shows it: state `ready`, `warming` or `leased`. */
+data class PoolCloneView(val udid: String, val state: String, val ref: DeviceRef?, val leasedSince: Instant?)
