@@ -1,0 +1,114 @@
+package com.badoo.automation.deviceserver.ui
+
+import com.badoo.automation.deviceserver.command.IShellCommand
+import com.badoo.automation.deviceserver.simctl.SimCtlException
+import org.slf4j.LoggerFactory
+import java.io.Closeable
+import java.io.File
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executor
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/**
+ * Small JPEG screenshots of booted simulators for the dashboard. Captures run only while the page is watched,
+ * one loop for all viewers, at most one capture per simulator at a time.
+ */
+class ThumbnailCache(
+    private val shell: IShellCommand,
+    private val dir: File,
+    private val clock: Clock = Clock.systemUTC(),
+    private val captures: Executor = Executors.newFixedThreadPool(4)
+) : Closeable {
+    private class Frame(val bytes: ByteArray, val takenAt: Instant)
+
+    private val logger = LoggerFactory.getLogger(javaClass.simpleName)
+    private val frames = ConcurrentHashMap<String, Frame>()
+    private val inFlight: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val scheduler = Executors.newSingleThreadScheduledExecutor()
+
+    @Volatile private var watchedAt: Instant? = null
+    @Volatile private var udids: List<String> = emptyList()
+    @Volatile private var interval: Duration = Duration.ofSeconds(DEFAULT_INTERVAL_SECONDS)
+
+    fun start() {
+        dir.mkdirs()
+        scheduler.scheduleWithFixedDelay(::tickSafely, 1, 1, TimeUnit.SECONDS)
+    }
+
+    /** Called on each page poll: keeps the loop running for another [IDLE] with these simulators. */
+    fun watch(udids: List<String>, intervalSeconds: Int) {
+        this.udids = udids
+        interval = Duration.ofSeconds(intervalSeconds.toLong().coerceIn(MIN_INTERVAL_SECONDS, MAX_INTERVAL_SECONDS))
+        watchedAt = clock.instant()
+        frames.keys.retainAll(udids.toSet())
+    }
+
+    fun thumbnail(udid: String): ByteArray? = frames[udid]?.bytes
+
+    fun fullScreenshot(udid: String): ByteArray = capture(udid, scaled = false)
+
+    internal fun tick() {
+        val now = clock.instant()
+        val watched = watchedAt ?: return
+        if (Duration.between(watched, now) > IDLE) return
+        udids.filter { udid -> frames[udid]?.takenAt?.plus(interval)?.isAfter(now) != true && inFlight.add(udid) }
+            .forEach { udid ->
+                captures.execute {
+                    try {
+                        frames[udid] = Frame(capture(udid, scaled = true), clock.instant())
+                    } catch (e: Exception) {
+                        // A simulator may shut down between the page poll and the capture
+                        logger.debug("Thumbnail of $udid failed: ${e.message}")
+                    } finally {
+                        inFlight.remove(udid)
+                    }
+                }
+            }
+    }
+
+    override fun close() {
+        scheduler.shutdownNow()
+        (captures as? ExecutorService)?.shutdownNow()
+    }
+
+    private fun tickSafely() {
+        try {
+            tick()
+        } catch (e: Exception) {
+            // A throwing task would silently stop the schedule
+            logger.error("Thumbnail loop failed", e)
+        }
+    }
+
+    private fun capture(udid: String, scaled: Boolean): ByteArray {
+        require(UDID.matches(udid)) { "Not a simulator UDID: $udid" }
+        val file = File.createTempFile("$udid-", ".jpg", dir)
+        try {
+            run(listOf("/usr/bin/xcrun", "simctl", "io", udid, "screenshot", "--type=jpeg", file.absolutePath))
+            if (scaled) run(listOf("/usr/bin/sips", "-Z", "$THUMBNAIL_MAX_PIXELS", file.absolutePath))
+            return file.readBytes()
+        } finally {
+            file.delete()
+        }
+    }
+
+    private fun run(command: List<String>) {
+        val result = shell.exec(command, timeOut = TIMEOUT, returnFailure = true)
+        if (!result.isSuccess) throw SimCtlException("${command.first()} failed: ${result.stdErr.trim()}")
+    }
+
+    internal companion object {
+        val IDLE: Duration = Duration.ofSeconds(30)
+        const val DEFAULT_INTERVAL_SECONDS = 5L
+        private const val MIN_INTERVAL_SECONDS = 2L
+        private const val MAX_INTERVAL_SECONDS = 60L
+        private const val THUMBNAIL_MAX_PIXELS = 360
+        private val TIMEOUT: Duration = Duration.ofSeconds(20)
+        private val UDID = Regex("[0-9A-Fa-f-]{36}")
+    }
+}

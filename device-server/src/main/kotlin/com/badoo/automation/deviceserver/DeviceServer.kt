@@ -1,5 +1,10 @@
 package com.badoo.automation.deviceserver
 
+import com.badoo.automation.deviceserver.health.HealthReport
+import com.badoo.automation.deviceserver.ui.BootedSimulators
+import com.badoo.automation.deviceserver.ui.ThumbnailCache
+import com.badoo.automation.deviceserver.ui.UiController
+import com.badoo.automation.deviceserver.ui.uiRoutes
 import com.badoo.automation.deviceserver.agent.AgentModule
 import com.badoo.automation.deviceserver.agent.agentArtifactRoutes
 import com.badoo.automation.deviceserver.agent.agentLeaseRoutes
@@ -152,6 +157,15 @@ fun Application.module() {
     ).apply { start() }
     val speedTest = SpeedTest()
     val hostResources = HostResourcesSampler()
+    val localShell = Remote.getLocalCommandExecutor()
+    val bootedSimulators = BootedSimulators(localShell)
+    val uiController = UiController(
+        booted = bootedSimulators::list,
+        poolClones = deviceManager::poolClones,
+        memoryByUdid = { memoryByUdid(healthService.report()) }
+    )
+    val thumbnails = ThumbnailCache(localShell, File(appConfiguration.tempFolder, "ui-thumbnails")).apply { start() }
+    monitor.subscribe(ApplicationStopped) { thumbnails.close() }
     DeviceServerMetrics.shared.runningSimulators = { deviceManager.simulatorUsage().first }
 
     install(DefaultHeaders)
@@ -210,6 +224,7 @@ fun Application.module() {
         }
 
         poolRoutes(poolController)
+        uiRoutes(uiController, thumbnails)
         route("artifacts") {
             install(RequireScope) { scope = Scope.LEASE }
             agentArtifactRoutes(agent)
@@ -519,3 +534,7 @@ fun Application.module() {
 
     logger.info("Server: Installation complete. Should be available at ${NetworkUtils.getAddresses()}")
 }
+
+@Suppress("UNCHECKED_CAST")
+private fun memoryByUdid(report: HealthReport): Map<String, Double> =
+    report.checks.firstOrNull { it.name == "simulators_memory_gb" }?.details?.get("by_udid") as? Map<String, Double> ?: emptyMap()
