@@ -15,6 +15,9 @@ internal interface DeviceServerClient {
     fun deleteLease(id: String)
 
     fun resolveArtifacts(buildId: Long): JsonObject
+    /** The host's cached app with this sha256, or null when it has none. */
+    fun findApp(sha256: String): JsonObject?
+    fun uploadApp(sha256: String, archive: Path): JsonObject
     fun installApp(id: String, request: JsonObject): JsonObject
     fun listApps(id: String): JsonElement
     fun launchApp(id: String, request: JsonObject): JsonObject

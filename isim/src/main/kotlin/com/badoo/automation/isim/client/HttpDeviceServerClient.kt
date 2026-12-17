@@ -43,6 +43,15 @@ internal class HttpDeviceServerClient(
     }
 
     override fun resolveArtifacts(buildId: Long) = getJson("/artifacts/teamcity/$buildId").jsonObject
+    override fun findApp(sha256: String): JsonObject? = try {
+        getJson("/artifacts/apps/${segment(sha256)}").jsonObject
+    } catch (e: ApiException) {
+        if (e.code == "artifact_not_found") null else throw e
+    }
+    // The timeout runs until the response, so it must cover sending the body: allow 1 MB/s on top.
+    override fun uploadApp(sha256: String, archive: Path) = parse(
+        send("PUT", "/artifacts/apps/${segment(sha256)}", file = archive, timeout = LONG.plusSeconds(Files.size(archive) / MB)),
+    ).jsonObject
     override fun installApp(id: String, request: JsonObject) = postJson("${lease(id)}/apps/install", request, LONG).jsonObject
     override fun listApps(id: String) = getJson("${lease(id)}/apps")
     override fun launchApp(id: String, request: JsonObject) = postJson("${lease(id)}/apps/launch", request).jsonObject
@@ -125,6 +134,7 @@ internal class HttpDeviceServerClient(
         path: String,
         body: String? = null,
         query: Map<String, String> = emptyMap(),
+        file: Path? = null,
         timeout: Duration = DEFAULT,
     ): HttpResponse<ByteArray> {
         val queryString = query.entries.joinToString("&") { (k, v) -> "${encode(k)}=${encode(v)}" }
@@ -132,7 +142,11 @@ internal class HttpDeviceServerClient(
         val request = HttpRequest.newBuilder(uri).timeout(timeout).apply {
             authorize(this)
             header("Accept", "application/json")
-            if (body == null) {
+            if (file != null) {
+                header("Content-Type", "application/zip")
+                expectContinue(true)
+                method(method, HttpRequest.BodyPublishers.ofFile(file))
+            } else if (body == null) {
                 method(method, HttpRequest.BodyPublishers.noBody())
             } else {
                 header("Content-Type", "application/json")
@@ -170,6 +184,7 @@ internal class HttpDeviceServerClient(
         private val DEFAULT: Duration = Duration.ofSeconds(60)
         private val UI: Duration = Duration.ofSeconds(90)
         private val LONG: Duration = Duration.ofMinutes(20)
+        private const val MB = 1024L * 1024
         private val json = Json { ignoreUnknownKeys = true }
 
         private fun encode(value: String) = URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20")

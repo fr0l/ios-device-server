@@ -55,6 +55,15 @@ isim app-log com.example.app --tail 200
 isim delete
 ```
 
+A local build works the same way: `--app App.zip` hashes the archive, uploads it only if the host does not have
+it yet, then installs it by sha256. `isim upload App.zip` uploads without a simulator, e.g. to several hosts
+before a run.
+
+```bash
+isim create --app ~/Downloads/App-iphonesimulator.zip --launch --json
+isim install --app ~/Downloads/App-iphonesimulator.zip    # a new build: uploaded once, cached on the host
+```
+
 `isim --help` lists every command; `isim <command> --help` shows its flags. With
 `--json` a command prints one JSON value; errors print `{"ok": false, "error": {"code", "message", "details"}}`.
 Exit codes: 0 success, 1 tool error, 2 usage error.
@@ -64,7 +73,7 @@ Exit codes: 0 success, 1 tool error, 2 usage error.
 | Area | Commands |
 |---|---|
 | Lease | `pool`, `create`, `list`, `get`, `reset`, `delete` |
-| Apps | `artifacts`, `install`, `list-apps`, `launch-app`, `terminate-app`, `uninstall-app`, `open-url` |
+| Apps | `artifacts`, `upload`, `install`, `list-apps`, `launch-app`, `terminate-app`, `uninstall-app`, `open-url` |
 | UI | `ax tree`, `ax tap`, `ax set-value`, `ax wait-for`, `tap`, `long-press`, `type`, `press-key`, `swipe`, `scroll`, `perform` |
 | Observe | `screenshot`, `record start` / `record stop -o file.mp4`, `app-log`, `syslog`, `crashes` |
 | Tests | `test start` / `status` / `results` / `cancel` |

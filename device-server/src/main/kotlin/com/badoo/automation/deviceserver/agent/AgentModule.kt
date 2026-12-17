@@ -80,7 +80,11 @@ class AgentModule(
             val maxArtifactBytes = config.maxArtifactMb * MB
             val extractor = AppArchiveExtractor(shell, maxExpandedBytes = maxArtifactBytes * 4)
             val cache = ArtifactCache(config.cachePath?.let(::File) ?: appConfig.artifactCachePath, config.cacheMaxGb * GB, clock)
-            val artifacts = ArtifactService(config.teamcity, teamCity, cache, extractor::extract, maxArtifactBytes)
+            val maxUploadBytes = config.maxUploadMb * MB
+            val uploadExtractor = AppArchiveExtractor(shell, maxExpandedBytes = maxUploadBytes * 4)
+            val artifacts = ArtifactService(
+                config.teamcity, teamCity, cache, extractor::extract, maxArtifactBytes, maxUploadBytes, uploadExtractor::extract
+            )
             val installFlow = AppInstallFlow(artifacts, apps)
             val targets: (String) -> LeaseTarget = { ref ->
                 val backing = deviceManager.leaseBacking(ref)

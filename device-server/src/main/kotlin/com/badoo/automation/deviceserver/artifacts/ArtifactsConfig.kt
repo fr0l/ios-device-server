@@ -23,6 +23,7 @@ data class ArtifactsConfig(
     @JsonProperty("cache_path") val cachePath: String? = null,
     @JsonProperty("cache_max_gb") val cacheMaxGb: Long = 50,
     @JsonProperty("max_artifact_mb") val maxArtifactMb: Long = 5120,
+    @JsonProperty("max_upload_mb") val maxUploadMb: Long = 500,
     val teamcity: TeamCityConfig? = null
 ) {
     private companion object {

@@ -23,7 +23,7 @@ internal object LeaseTools {
         Tool(
             "simulator_create", listOf("create"),
             "Lease a fresh iOS simulator from the pool (sub-second when ready > 0). Optionally install a TeamCity build " +
-                "(build_id) or artifact url and launch it in the same call. Returns the simulator id. " +
+                "(build_id), artifact url or local archive (app) and launch it in the same call. Returns the simulator id. " +
                 "Always run `isim delete` when done.",
             listOf(
                 Param("model", STRING, "Device model; defaults to the pool's model"),
@@ -83,7 +83,7 @@ internal object LeaseTools {
         val useWda = spec?.takeIf { it.str("model") == model }?.str("use_wda")?.toBooleanStrictOrNull() ?: true
         val request = jsonOf(
             "model" to model, "os" to os, "use_wda" to useWda, "simulator_clone" to true,
-            "app" to AppTools.source(args, required = false),
+            "app" to AppTools.source(this, args, required = false),
             "launch" to AppTools.launch(args).takeIf { args.boolean("launch") == true || it.isNotEmpty() },
         )
         val created = createRetryingPool(request)

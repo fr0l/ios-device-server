@@ -16,6 +16,7 @@ enum class AgentErrorCode(val code: String, val httpStatus: Int) {
     NotSimulatorBuild("not_simulator_build", 422),
     ArtifactTooLarge("artifact_too_large", 413),
     TeamCityUnavailable("teamcity_unavailable", 502),
+    Busy("busy", 503),
     AppNotInstalled("app_not_installed", 404),
     LaunchFailed("launch_failed", 409)
 }

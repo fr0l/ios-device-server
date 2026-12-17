@@ -76,7 +76,8 @@
         "allowed_hosts": { "description": "\"host\" or \"host:port\". Absent: any http(s) host; empty: none.", "type": "array", "items": { "type": "string" } },
         "allowed_path_prefixes": { "description": "URL path prefixes, e.g. \"/repository/download/<build configuration id>\". Empty: any path.", "type": "array", "items": { "type": "string" } },
         "max_download_bytes": { "description": "Default 5 GiB.", "type": "integer", "minimum": 1 },
-        "max_extracted_bytes": { "description": "Default 20 GiB.", "type": "integer", "minimum": 1 }
+        "max_extracted_bytes": { "description": "Default 20 GiB.", "type": "integer", "minimum": 1 },
+        "max_upload_mb": { "description": "Largest app archive accepted by PUT /artifacts/apps/{sha256}. Default 500.", "type": "integer", "minimum": 1 }
       }
     }
   }

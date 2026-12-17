@@ -14,7 +14,8 @@ internal object TestRunTools {
             "test_run_start", listOf("test", "start"),
             "Run TeamCity build-for-testing products (xctestrun) with test-without-building on N pool simulators, " +
                 "with retries of failed tests on fresh simulators. Returns run_id; poll `isim test status`.",
-            AppTools.SOURCE_PARAMS + listOf(
+            // Test runs need build-for-testing products, not an uploaded app.
+            AppTools.SOURCE_PARAMS.filter { it.name != "app" } + listOf(
                 Param("xctestrun", STRING, "xctestrun file name inside the products, when there are several"),
                 Param("only_testing", STRING_LIST, "Target[/Class[/method]], repeatable"),
                 Param("skip_testing", STRING_LIST, "Target[/Class[/method]], repeatable"),
@@ -26,7 +27,7 @@ internal object TestRunTools {
             leaseScoped = false,
         ) { args ->
             val request = jsonOf(
-                "source" to AppTools.source(args, required = true),
+                "source" to AppTools.source(this, args, required = true),
                 "xctestrun" to args.string("xctestrun"), "only_testing" to args.array("only_testing"),
                 "skip_testing" to args.array("skip_testing"), "shards" to args.long("shards"),
                 "retries" to args.long("retries"), "timeout_min" to args.long("timeout_min"), "env" to args.obj("env"),

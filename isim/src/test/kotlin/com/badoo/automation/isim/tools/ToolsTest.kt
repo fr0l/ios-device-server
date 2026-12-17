@@ -111,6 +111,32 @@ class ToolsTest {
     }
 
     @Test
+    fun `install with a local archive uploads it once, then installs by sha256`() {
+        val archive = dir.resolve("App.zip").also { Files.write(it, "zip-bytes".toByteArray()) }
+        val sha = java.security.MessageDigest.getInstance("SHA-256").digest("zip-bytes".toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        server.onError("GET /artifacts/apps/$sha", 404, "artifact_not_found")
+        server.on("GET /artifacts/apps/$sha", json = """{"sha256":"$sha","bundle_id":"com.example.app"}""")
+        server.on("PUT /artifacts/apps/$sha", json = """{"sha256":"$sha","bundle_id":"com.example.app"}""")
+        server.on("POST /devices/lease-1/apps/install", json = """{"sha256":"$sha","bundle_id":"com.example.app"}""")
+
+        run("app_install", """{"id":"lease-1","app":"$archive"}""")
+        val second = run("app_upload", """{"path":"$archive"}""") as JsonObject
+
+        assertEquals("zip-bytes", server.requestsTo("PUT /artifacts/apps/$sha").single().body)
+        assertEquals("""{"sha256":"$sha"}""", server.requestsTo("POST /devices/lease-1/apps/install").single().body)
+        assertEquals("false", second["uploaded"].toString())
+    }
+
+    @Test
+    fun `app and build_id together are rejected before any upload`() {
+        val error = assertFailsWith<ApiException> { run("app_install", """{"id":"lease-1","app":"/nope.zip","build_id":1}""") }
+
+        assertEquals("invalid_argument", error.code)
+        assertTrue(server.requests.isEmpty())
+    }
+
+    @Test
     fun `delete treats an expired lease as success and forgets it`() {
         state.rememberLease("lease-1")
         server.onError("DELETE /devices/lease-1", 410, "lease_expired")

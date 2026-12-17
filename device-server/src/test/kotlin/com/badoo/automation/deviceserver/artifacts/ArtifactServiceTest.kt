@@ -204,4 +204,64 @@ class ArtifactServiceTest {
         assertEquals(AgentErrorCode.ArtifactChecksumMismatch, e.errorCode)
         pool.shutdown()
     }
+
+    @Test
+    fun uploadIsCachedAndInstallableBySha256Alone() {
+        val noTeamCity = ArtifactService(null, null, ArtifactCache(File(tmp.root, "up"), Long.MAX_VALUE, Clock.systemUTC()), { _, into ->
+            extractions++
+            File(into, "My.app").mkdirs()
+            AppMetadata("com.example.app", "1", "1", "My.app")
+        }, 1_000_000)
+
+        assertNull(noTeamCity.uploaded(archiveSha))
+        val uploaded = noTeamCity.upload(archiveSha, archiveBytes.inputStream())
+        val again = noTeamCity.upload(archiveSha, "never read".byteInputStream())
+        val installable = noTeamCity.fetch(AppSource(sha256 = archiveSha.uppercase()))
+
+        assertFalse(uploaded.cacheHit)
+        assertTrue(again.cacheHit)
+        assertEquals("upload:$archiveSha", uploaded.source)
+        assertEquals("com.example.app", installable.bundleId)
+        assertEquals(archiveSha, noTeamCity.uploaded(archiveSha)?.sha256)
+        assertEquals(1, extractions)
+    }
+
+    @Test
+    fun uploadMustMatchItsSha256() {
+        assertCode(AgentErrorCode.ArtifactChecksumMismatch) { service.upload("c".repeat(64), archiveBytes.inputStream()) }
+        assertNull(service.uploaded("c".repeat(64)))
+        assertEquals(0, extractions)
+    }
+
+    @Test
+    fun uploadOverTheLimitIsRejected() {
+        val small = ArtifactService(null, null, ArtifactCache(File(tmp.root, "small"), Long.MAX_VALUE, Clock.systemUTC()), { _, _ ->
+            error("must not extract")
+        }, 1_000_000, maxUploadBytes = 4)
+
+        assertCode(AgentErrorCode.ArtifactTooLarge) { small.upload(archiveSha, archiveBytes.inputStream()) }
+    }
+
+    @Test
+    fun installBySha256AloneNeedsAnUpload() {
+        assertCode(AgentErrorCode.ArtifactNotFound) { service.fetch(AppSource(sha256 = archiveSha)) }
+        assertCode(AgentErrorCode.InvalidArgument) { service.upload("not-a-sha", archiveBytes.inputStream()) }
+    }
+
+    @Test
+    fun aFailedUploadDoesNotPoisonTheNextOneOrLeaveFiles() {
+        assertCode(AgentErrorCode.ArtifactChecksumMismatch) { service.upload(archiveSha, "truncated".byteInputStream()) }
+        val uploaded = service.upload(archiveSha, archiveBytes.inputStream())
+
+        assertEquals(archiveSha, uploaded.sha256)
+        assertEquals(0, File(tmp.root, "cache/tmp").listFiles()?.size)
+    }
+
+    @Test
+    fun sha256AloneTakesNoArtifactPath() {
+        service.upload(archiveSha, archiveBytes.inputStream())
+
+        assertCode(AgentErrorCode.InvalidArgument) { service.fetch(AppSource(sha256 = archiveSha, artifactPath = "x.zip")) }
+        assertEquals("sha256:$archiveSha", service.fetch(AppSource(sha256 = archiveSha)).source)
+    }
 }

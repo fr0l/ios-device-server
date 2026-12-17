@@ -24,6 +24,7 @@ import com.badoo.automation.deviceserver.installStatusPages
 import com.badoo.automation.deviceserver.json
 import io.ktor.client.request.get
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.client.statement.readRawBytes
@@ -60,13 +61,14 @@ class AgentRoutesTest {
     private val logs = mock<LogReader>()
     private val apps = mock<AppService>()
     private val installFlow = mock<AppInstallFlow>()
+    private val artifacts = mock<ArtifactService>()
     private val interaction = mock<InteractionService>()
     private val store by lazy { ArtifactStore(tmp.root, Duration.ofDays(3), Clock.systemUTC()) }
     private var targetLookups = 0
 
     private fun agentApp(test: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
         val agent = AgentModule(
-            screenshots, mock<VideoRecordings>(), logs, mock<CrashReports>(), apps, mock<ArtifactService>(), installFlow,
+            screenshots, mock<VideoRecordings>(), logs, mock<CrashReports>(), apps, artifacts, installFlow,
             interaction, store, mock<LeaseProvisioner>(), targets = { targetLookups++; target }
         )
         application {
@@ -198,5 +200,26 @@ class AgentRoutesTest {
         val response = client.get("/devices/$ref/app_log?bundle_id=com.example.app&since=5m&tail=20")
 
         assertEquals("a\nb", response.bodyAsText())
+    }
+
+    @Test
+    fun uploadStreamsBodyAndLookupReportsMissingApps() = agentApp {
+        val sha = "a".repeat(64)
+        val app = InstallableApp(sha, 3, false, "com.example.app", "1", null, "upload:$sha", File("/tmp/My.app"))
+        var received: ByteArray? = null
+        whenever(artifacts.maxUploadBytes).thenReturn(10)
+        whenever(artifacts.upload(eq(sha), any())).thenAnswer { received = it.getArgument<java.io.InputStream>(1).readBytes(); app }
+
+        val put = client.put("/artifacts/apps/$sha") { setBody(byteArrayOf(1, 2, 3)) }
+        val missing = client.get("/artifacts/apps/$sha")
+        val tooLarge = client.put("/artifacts/apps/$sha") { setBody(ByteArray(11)) }
+
+        assertEquals(HttpStatusCode.OK, put.status)
+        assertTrue(put.bodyAsText().contains("\"bundle_id\":\"com.example.app\""))
+        assertEquals(listOf<Byte>(1, 2, 3), received?.toList())
+        assertEquals(HttpStatusCode.NotFound, missing.status)
+        assertTrue(missing.bodyAsText().contains("artifact_not_found"))
+        assertEquals(HttpStatusCode.PayloadTooLarge, tooLarge.status)
+        assertTrue(tooLarge.bodyAsText().contains("artifact_too_large"))
     }
 }

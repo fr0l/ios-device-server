@@ -16,6 +16,9 @@ import com.badoo.automation.deviceserver.agent.driver.WaitForRequest
 import com.badoo.automation.deviceserver.agent.observe.ScreenshotService
 import com.badoo.automation.deviceserver.agent.observe.parseSince
 import com.badoo.automation.deviceserver.artifacts.AppSource
+import com.badoo.automation.deviceserver.audit.auditDetail
+import com.badoo.automation.deviceserver.errors.AgentErrorCode
+import com.badoo.automation.deviceserver.errors.AgentException
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.fasterxml.jackson.core.JsonProcessingException
@@ -25,6 +28,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.createRouteScopedPlugin
 import io.ktor.server.application.install
+import io.ktor.server.request.contentLength
 import io.ktor.server.request.receiveChannel
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
@@ -34,6 +38,7 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
+import io.ktor.server.routing.put
 import io.ktor.server.routing.route
 import io.ktor.utils.io.jvm.javaio.toInputStream
 import kotlinx.coroutines.Dispatchers
@@ -63,6 +68,27 @@ fun Route.agentArtifactRoutes(agent: AgentModule) {
     post("prefetch") {
         val source = call.body<AppSource>()
         call.respond(io { agent.artifacts.fetch(source) })
+    }
+    route("apps/{sha256}") {
+        get {
+            val sha256 = call.parameters["sha256"] ?: invalidArgument("sha256 missing")
+            val app = io { agent.artifacts.uploaded(sha256) }
+                ?: throw AgentException(AgentErrorCode.ArtifactNotFound, "App $sha256 is not on this host")
+            call.respond(app)
+        }
+        // Raw archive body, streamed to disk; install it afterwards with {"sha256": ...} alone.
+        put {
+            val sha256 = call.parameters["sha256"] ?: invalidArgument("sha256 missing")
+            // Refuse before reading, so the client gets the 413 instead of a reset connection.
+            if ((call.request.contentLength() ?: 0) > agent.artifacts.maxUploadBytes) {
+                throw AgentException(AgentErrorCode.ArtifactTooLarge, "App archive is larger than ${agent.artifacts.maxUploadBytes / (1024 * 1024)} MB")
+            }
+            val body = call.receiveChannel()
+            val app = io { agent.artifacts.upload(sha256, body.toInputStream()) }
+            call.auditDetail("artifact_sha256", app.sha256)
+            call.auditDetail("bundle_id", app.bundleId)
+            call.respond(app)
+        }
     }
 }
 

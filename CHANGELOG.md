@@ -31,6 +31,9 @@
   `.../apps/launch` (mode, env, args; reports a crash on launch), `.../apps/terminate`, `DELETE .../apps/{bundle_id}`.
   `POST /devices` takes optional `app` and `launch`, so one call returns a lease with the app running; a failed
   install releases the lease.
+- App upload: `PUT /artifacts/apps/{sha256}` streams a local simulator app archive (up to `artifacts.max_upload_mb`,
+  default 500) into the host cache, checked against its sha256; `GET /artifacts/apps/{sha256}` says whether the
+  host has it. `POST .../apps/install` and `POST /devices` then take `{"sha256": ...}` alone.
 - TeamCity artifacts: `GET /artifacts/teamcity/{build_id}`, `POST /artifacts/prefetch`. New `artifacts` config block:
   TeamCity URL, build configuration allowlist with an app pattern per configuration, cache and size caps. The token
   comes from `TEAMCITY_TOKEN` or `token_file` and goes to the TeamCity host only; redirects elsewhere are refused.
