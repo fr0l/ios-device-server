@@ -1,0 +1,39 @@
+:root { --border: #d0d4d9; --muted: #6b7280; --ok: #1e7b45; --ok-bg: #e6f4ea; --warn: #8a5a00; --warn-bg: #fff4d6;
+  --bad: #a52a2a; --bad-bg: #fde7e7; --info: #1d5fa5; --info-bg: #e6f1fb; --grey-bg: #f1f2f4; }
+body { font-family: -apple-system, system-ui, sans-serif; font-size: 14px; margin: 16px 24px; color: #1f2328; }
+h1 { font-size: 20px; display: inline; margin: 0; }
+header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
+.muted { color: var(--muted); }
+.hidden { display: none !important; }
+.banner { background: var(--bad-bg); color: var(--bad); padding: 8px 12px; border-radius: 6px; margin-bottom: 12px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.tile { background: var(--grey-bg); border-radius: 6px; padding: 8px 10px; }
+.tile .label { font-size: 12px; color: var(--muted); }
+.tile .value { font-size: 20px; font-weight: 500; }
+.tile.ok .value { color: var(--ok); } .tile.degraded .value { color: var(--warn); } .tile.failing .value { color: var(--bad); }
+#chart { width: 100%; height: 80px; border: 1px solid var(--border); border-radius: 6px; margin-top: 8px; }
+.legend { font-size: 12px; margin: 4px 0 12px; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 4px 0 10px; }
+.swatch.cpu { background: #378add; } .swatch.mem { background: #1d9e75; }
+.panel { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px;
+  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+.actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+button { font: inherit; padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: #fff; cursor: pointer; }
+button:hover { background: var(--grey-bg); }
+.badge { font-size: 12px; padding: 1px 7px; border-radius: 6px; background: var(--grey-bg); color: var(--muted); }
+.badge.ready, .badge.pool { background: var(--ok-bg); color: var(--ok); }
+.badge.warming, .badge.draining, .badge.enable_pending { background: var(--warn-bg); color: var(--warn); }
+.badge.leased { background: var(--info-bg); color: var(--info); }
+.badge.failed { background: var(--bad-bg); color: var(--bad); }
+.grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.card { border: 1px solid var(--border); border-radius: 10px; padding: 6px; }
+.card.unmanaged { background: var(--grey-bg); }
+.shot { width: 100%; aspect-ratio: 9 / 19.5; object-fit: contain; background: #111; border-radius: 6px; cursor: zoom-in; display: block; }
+.row { display: flex; justify-content: space-between; align-items: center; margin-top: 5px; font-size: 12px; }
+.card button { width: 100%; margin-top: 5px; font-size: 12px; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border-bottom: 1px solid var(--border); padding: 5px 8px; text-align: left; font-size: 13px; }
+dialog { border: 1px solid var(--border); border-radius: 10px; min-width: 340px; }
+dialog label { display: block; margin: 8px 0; }
+dialog input:not([type=checkbox]) { width: 100%; padding: 4px; font: inherit; }
+.warning { color: var(--bad); }

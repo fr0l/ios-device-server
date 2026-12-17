@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Device server</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+  <div><h1 id="host">Device server</h1> <span id="build" class="muted"></span></div>
+  <div id="counts" class="muted">Loading…</div>
+</header>
+<div id="error" class="banner hidden"></div>
+
+<section id="resources" class="tiles"></section>
+<svg id="chart" viewBox="0 0 600 80" preserveAspectRatio="none" role="img" aria-label="CPU and memory, last 15 minutes"></svg>
+<div class="legend muted"><span class="swatch cpu"></span>CPU busy % <span class="swatch mem"></span>memory used % · last 15 min</div>
+
+<section id="pool" class="panel">
+  <div><strong>Pool</strong> <span id="pool-state" class="badge"></span> <span id="pool-spec" class="muted"></span></div>
+  <div class="actions">
+    <button id="restart-all" type="button">Restart all…</button>
+    <button id="drain" type="button">Drain pool</button>
+    <button id="enable" type="button">Enable pool…</button>
+    <label class="muted">Screens every
+      <select id="interval"><option value="5">5 s</option><option value="2">2 s</option></select>
+    </label>
+    <label class="muted"><input id="as-table" type="checkbox"> Table</label>
+  </div>
+</section>
+
+<section id="grid" class="grid"></section>
+<table id="table" class="hidden">
+  <thead><tr><th>UDID</th><th>Name</th><th>OS</th><th>Status</th><th>Lease</th><th>Memory</th><th></th></tr></thead>
+  <tbody></tbody>
+</table>
+
+<dialog id="spec-dialog">
+  <form method="dialog">
+    <h2 id="spec-title">Restart all simulators</h2>
+    <p id="spec-warning" class="warning"></p>
+    <label>Model <input id="spec-model" required></label>
+    <label>OS <input id="spec-os" placeholder="iOS 26.5" required></label>
+    <label><input id="spec-wda" type="checkbox"> Start DeviceAgent (use_wda)</label>
+    <div class="actions">
+      <button value="cancel" formnovalidate>Cancel</button>
+      <button id="spec-ok" value="ok">Restart</button>
+    </div>
+  </form>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>
