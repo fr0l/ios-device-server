@@ -180,6 +180,10 @@ class HealthServiceTest {
         assertEquals(3.0, memory.getValue("simulator_memory_gb_each").value)
         assertEquals(4.0, memory.getValue("simulator_memory_gb_max").value)
         assertEquals("9A5DBEC2-9234-4EB9-9434-72C5DF7DEA0B", memory.getValue("simulator_memory_gb_max").details["udid"])
+        assertEquals(
+            mapOf("9A5DBEC2-9234-4EB9-9434-72C5DF7DEA0B" to 4.0, "4BCC071E-9613-4129-A40F-E5381EDBDB8E" to 2.0),
+            memory.getValue("simulators_memory_gb").details["by_udid"]
+        )
 
         assertEquals(CheckStatus.UNKNOWN, heavy.getValue("host_cpu").run().single().status)
         // 60 user, 20 system, 120 idle of 200 ticks

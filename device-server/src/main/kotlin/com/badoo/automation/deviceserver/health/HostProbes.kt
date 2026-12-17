@@ -215,7 +215,12 @@ class HostProbes(
                 "simulators_memory_gb", PROCESS, totalGb, "GB",
                 "$totalGb GB physical footprint of $booted booted simulators ($processes processes), " +
                     "${simulatorUsage().first} held by the server",
-                details = mapOf("booted" to booted, "processes" to processes, "running" to simulatorUsage().first)
+                details = mapOf(
+                    "booted" to booted,
+                    "processes" to processes,
+                    "running" to simulatorUsage().first,
+                    "by_udid" to bytesBySimulator.mapValues { (_, bytes) -> gb(bytes) }
+                )
             ),
             booted.takeIf { it > 0 }?.let {
                 info("simulator_memory_gb_each", PROCESS, round(totalGb / it), "GB", "${round(totalGb / it)} GB per booted simulator on average")
