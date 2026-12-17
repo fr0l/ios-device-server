@@ -5,6 +5,7 @@ import com.badoo.automation.deviceserver.simctl.SimCtlException
 import org.slf4j.LoggerFactory
 import java.io.Closeable
 import java.io.File
+import java.nio.ByteBuffer
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -15,7 +16,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * Small JPEG screenshots of booted simulators for the dashboard. Captures run only while the page is watched,
+ * JPEG thumbnails (60% of the screen)  of booted simulators for the dashboard. Captures run only while the page is watched,
  * one loop for all viewers, at most one capture per simulator at a time.
  */
 class ThumbnailCache(
@@ -91,14 +92,37 @@ class ThumbnailCache(
     private fun capture(udid: String, scaled: Boolean): ByteArray {
         require(UDID.matches(udid)) { "Not a simulator UDID: $udid" }
         dir.mkdirs() // the OS may clean the temp folder while the server runs
-        val file = File.createTempFile("$udid-", ".jpg", dir)
+        if (!scaled) return withTempFile(udid, ".jpg") { jpeg ->
+            run(listOf("/usr/bin/xcrun", "simctl", "io", udid, "screenshot", "--type=jpeg", jpeg.absolutePath))
+            jpeg.readBytes()
+        }
+        // Scaling a lossless capture once keeps text sharp; a JPEG capture scaled again blurs it
+        return withTempFile(udid, ".png") { png ->
+            withTempFile(udid, ".jpg") { jpeg ->
+                run(listOf("/usr/bin/xcrun", "simctl", "io", udid, "screenshot", "--type=png", png.absolutePath))
+                val width = (pngWidth(png) * THUMBNAIL_SCALE).toInt()
+                run(listOf(
+                    "/usr/bin/sips", "-s", "format", "jpeg", "-s", "formatOptions", "$THUMBNAIL_JPEG_QUALITY",
+                    "--resampleWidth", "$width", png.absolutePath, "--out", jpeg.absolutePath
+                ))
+                jpeg.readBytes()
+            }
+        }
+    }
+
+    private fun <T> withTempFile(udid: String, suffix: String, block: (File) -> T): T {
+        val file = File.createTempFile("$udid-", suffix, dir)
         try {
-            run(listOf("/usr/bin/xcrun", "simctl", "io", udid, "screenshot", "--type=jpeg", file.absolutePath))
-            if (scaled) run(listOf("/usr/bin/sips", "-Z", "$THUMBNAIL_MAX_PIXELS", file.absolutePath))
-            return file.readBytes()
+            return block(file)
         } finally {
             file.delete()
         }
+    }
+
+    private fun pngWidth(png: File): Int {
+        val header = png.inputStream().use { it.readNBytes(PNG_WIDTH_OFFSET + 4) }
+        if (header.size < PNG_WIDTH_OFFSET + 4) throw SimCtlException("Screenshot ${png.name} is not a PNG")
+        return ByteBuffer.wrap(header, PNG_WIDTH_OFFSET, 4).int
     }
 
     private fun run(command: List<String>) {
@@ -112,7 +136,9 @@ class ThumbnailCache(
         const val DEFAULT_INTERVAL_SECONDS = 5L
         private const val MIN_INTERVAL_SECONDS = 2L
         private const val MAX_INTERVAL_SECONDS = 60L
-        private const val THUMBNAIL_MAX_PIXELS = 360
+        private const val THUMBNAIL_SCALE = 0.6
+        private const val THUMBNAIL_JPEG_QUALITY = 80
+        private const val PNG_WIDTH_OFFSET = 16 // signature (8) + IHDR length and type (8)
         private val TIMEOUT: Duration = Duration.ofSeconds(20)
         private val UDID = Regex("[0-9A-Fa-f-]{36}")
     }

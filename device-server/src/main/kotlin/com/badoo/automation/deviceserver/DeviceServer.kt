@@ -196,10 +196,7 @@ fun Application.module() {
             logger.warn("GET /quitquitquit is deprecated, use POST")
             shutDown(call)
         }
-        get {
-            val toDoRoutes: Route? = null
-            call.respondText(statusController.welcomeMessage(toDoRoutes), ContentType.Text.Html)
-        }
+        get { call.respondRedirect("/ui") }
         route("status") {
             get {
                 val code = if (deviceManager.isReady()) HttpStatusCode.OK else HttpStatusCode.ServiceUnavailable

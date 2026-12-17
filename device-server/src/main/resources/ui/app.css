@@ -25,7 +25,7 @@ button:hover { background: var(--grey-bg); }
 .badge.warming, .badge.draining, .badge.enable_pending { background: var(--warn-bg); color: var(--warn); }
 .badge.leased { background: var(--info-bg); color: var(--info); }
 .badge.failed { background: var(--bad-bg); color: var(--bad); }
-.grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; max-width: 1400px; }
 .card { border: 1px solid var(--border); border-radius: 10px; padding: 6px; }
 .card.unmanaged { background: var(--grey-bg); }
 .shot { width: 100%; aspect-ratio: 9 / 19.5; object-fit: contain; background: #111; border-radius: 6px; cursor: zoom-in; display: block; }

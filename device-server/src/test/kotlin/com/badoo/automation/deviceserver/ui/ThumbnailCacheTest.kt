@@ -13,6 +13,7 @@ import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.mock
 import java.io.File
+import java.nio.ByteBuffer
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -42,11 +43,18 @@ class ThumbnailCacheTest {
             if (command[1] == "simctl" && udid == failing) {
                 CommandResult("", "Invalid device", 1, pid = 1)
             } else {
-                if (command[1] == "simctl") File(command.last()).writeText("jpeg of $udid")
+                when (command[1]) {
+                    "simctl" -> File(command.last()).writeBytes(png(width = 750))
+                    "-s" -> File(command.last()).writeText("jpeg of ${File(command[command.size - 3]).name.take(36)}")
+                }
                 CommandResult("", "", 0, pid = 1)
             }
         }
     }
+
+    // A PNG header is enough: the cache reads only the width
+    private fun png(width: Int): ByteArray =
+        ByteBuffer.allocate(24).put(ByteArray(16)).putInt(width).putInt(1334).array()
 
     private fun cache() = ThumbnailCache(shell, tmp.root, clock) { it.run() }
 
@@ -124,5 +132,17 @@ class ThumbnailCacheTest {
         cache.watch(listOf(first), 5)
         cache.tick()
         assertEquals(1, commands.size)
+    }
+
+    @Test
+    fun thumbnailIsSixtyPercentJpegOfPngCapture() {
+        val cache = cache()
+        cache.watch(listOf(first), 5)
+        cache.tick()
+
+        assertEquals("--type=png", commands.single { it[1] == "simctl" }[5])
+        val sips = commands.single { it[0] == "/usr/bin/sips" }
+        assertEquals("450", sips[sips.indexOf("--resampleWidth") + 1])
+        assertEquals("jpeg", sips[sips.indexOf("format") + 1])
     }
 }
