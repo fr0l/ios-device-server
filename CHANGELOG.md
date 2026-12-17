@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — dashboard
+
+- `GET /ui`: a page per host with every booted simulator (pool clones and unmanaged ones) and a live thumbnail,
+  host resources from `/status/health` with a 15-minute chart, and the pool with Enable, Drain and Restart controls.
+  Thumbnails come from one server loop that runs only while the page polls (`/ui/api/simulators`).
+- `POST /pool/recycle` ends every lease and replaces every pool clone; a body `{model, os, use_wda}` switches the
+  pool to that spec. `POST /pool/clones/{udid}/recycle` replaces one clone. Both need pool state `pool` (409 otherwise)
+  and the `admin` scope; an ended lease answers 410 like an expired one.
+- The `simulators_memory_gb` health check lists physical memory per simulator in `details.by_udid`.
+
 ## Unreleased — authentication, lease ownership, audit log and artifact limits
 
 - **Breaking when `auth` is configured:** requests need `Authorization: Bearer <token>`; tokens are listed by SHA-256
