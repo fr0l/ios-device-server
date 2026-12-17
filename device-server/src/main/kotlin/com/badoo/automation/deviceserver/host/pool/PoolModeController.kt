@@ -26,6 +26,8 @@ class PoolModeController(
 
     val state: PoolState get() = stateMachine.state
 
+    val spec: PoolSpec? get() = stateMachine.spec
+
     /** Timeout for leases created now; in [PoolState.EnablePending] it also cuts older on-demand leases short. */
     val leaseTimeout: Duration
         get() = stateMachine.spec?.leaseTimeoutMinutes?.let(Duration::ofMinutes) ?: defaultLeaseTimeout
@@ -47,6 +49,28 @@ class PoolModeController(
         stateMachine.disable(leased)
         pool?.drain()
         applyState()
+    }
+
+    /** Replaces every clone: the old pool retires (its warming clones go once booted), a new one refills. */
+    fun recycle(spec: PoolSpec, leased: Int) {
+        checkPool()
+        check(leased == 0) { "End all leases before recycling the pool" }
+        disable(leased)
+        enable(spec, leased)
+    }
+
+    /** Disposes one ready or warming clone and refills; false when the pool has no clone [udid]. */
+    fun recycleClone(udid: String, leased: Int): Boolean {
+        checkPool()
+        if (pool?.remove(udid) != true) return false
+        refill(leased)
+        return true
+    }
+
+    fun clones(): List<PoolClone> = pool?.clones().orEmpty()
+
+    private fun checkPool() {
+        if (state != PoolState.Pool) throw PoolStateConflictException("Pool is ${state.jsonName}; restart works only in pool state")
     }
 
     /** A ready clone for a create in pool mode; throws when this create cannot be served now. */

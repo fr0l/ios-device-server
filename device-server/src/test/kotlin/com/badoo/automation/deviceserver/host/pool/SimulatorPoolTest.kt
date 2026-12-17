@@ -307,4 +307,51 @@ class SimulatorPoolTest {
         assertEquals(0, status.warming)
         assertEquals(0, status.failures)
     }
+
+    @Test
+    fun removeDisposesReadyClone() {
+        val pool = pool(limit = 2)
+        pool.refill(leased = 0)
+        lifecycle.spawned[0].state = DeviceState.CREATED
+        pool.tick(leased = 0)
+
+        assertTrue(pool.remove("CLONE-0"))
+
+        assertEquals(listOf(lifecycle.spawned[0].spawned to "recycled"), lifecycle.disposed)
+        assertEquals(0, pool.status(leased = 0).ready)
+    }
+
+    @Test
+    fun removeDisposesWarmingClone() {
+        val pool = pool(limit = 1)
+        pool.refill(leased = 0)
+
+        assertTrue(pool.remove("CLONE-0"))
+
+        assertEquals(0, pool.status(leased = 0).warming)
+        assertEquals(1, lifecycle.disposed.size)
+    }
+
+    @Test
+    fun removeUnknownUdidIsFalse() {
+        val pool = pool(limit = 1)
+        pool.refill(leased = 0)
+
+        assertFalse(pool.remove("OTHER"))
+
+        assertTrue(lifecycle.disposed.isEmpty())
+    }
+
+    @Test
+    fun clonesListsReadyAndWarming() {
+        val pool = pool(limit = 2)
+        pool.refill(leased = 0)
+        lifecycle.spawned[1].state = DeviceState.CREATED
+        pool.tick(leased = 0)
+
+        assertEquals(
+            setOf(PoolClone("CLONE-0", PoolCloneState.Warming), PoolClone("CLONE-1", PoolCloneState.Ready)),
+            pool.clones().toSet()
+        )
+    }
 }

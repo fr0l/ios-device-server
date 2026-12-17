@@ -26,6 +26,10 @@ data class PoolStatusCounts(
     val lastError: String?
 )
 
+enum class PoolCloneState { Ready, Warming }
+
+data class PoolClone(val udid: String, val state: PoolCloneState)
+
 /** Keeps ready and warming clones of one spec up to the limit; not thread-safe, the caller holds the node lock. */
 class SimulatorPool(
     private val spec: PoolSpec,
@@ -119,6 +123,20 @@ class SimulatorPool(
             lifecycle.dispose(ready.removeFirst(), "pool drained")
         }
     }
+
+    /** Disposes the ready or warming clone [udid]; the next refill raises a replacement. */
+    fun remove(udid: String): Boolean {
+        val clone = ready.firstOrNull { it.simulator.udid == udid } ?: warming.firstOrNull { it.simulator.udid == udid }
+            ?: return false
+        ready.remove(clone)
+        warming.remove(clone)
+        lifecycle.dispose(clone, "recycled")
+        return true
+    }
+
+    fun clones(): List<PoolClone> =
+        ready.map { PoolClone(it.simulator.udid, PoolCloneState.Ready) } +
+            warming.map { PoolClone(it.simulator.udid, PoolCloneState.Warming) }
 
     fun status(leased: Int): PoolStatusCounts = PoolStatusCounts(
         ready = ready.size,

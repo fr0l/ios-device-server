@@ -181,4 +181,22 @@ class LeaseTableTest {
         assertEquals("http://host:41801/", lease.endpointFor(41801).toString())
         assertFailsWith<IllegalArgumentException> { lease.endpointFor(1234) }
     }
+
+    @Test
+    fun endLeavesTombstoneWithReason() {
+        val table = LeaseTable(clockAt("2026-10-23T09:30:00Z"))
+        val lease = lease()
+        table.add(lease)
+
+        assertSame(lease, table.end("r1", "pool restarted"))
+
+        val error = assertFailsWith<LeaseExpiredException> { table.get("r1") }
+        assertTrue(error.message!!.contains("pool restarted"))
+        assertEquals(0, table.size)
+    }
+
+    @Test
+    fun endOfUnknownRefIsNull() {
+        assertNull(LeaseTable(clockAt("2026-10-23T09:30:00Z")).end("missing", "pool restarted"))
+    }
 }
